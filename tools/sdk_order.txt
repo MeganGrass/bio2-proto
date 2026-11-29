@@ -1,0 +1,75 @@
+# Resident Evil 2 Prototype (1996.11.06)
+# The custom PSY-Q libraries that makefile.link links. "make sdklib" (run by setup.bat) builds them in tools\custom-sdk
+# from the PSY-Q 3.5 installation of tools\sdkroot.ini: it copies the stock libraries, and tools\sdklibbuild.exe moves
+# their members with PSY-Q 3.5's PSYLIB. A reordered library holds the stock member entries in another order, each
+# unchanged (name, directory of names and object) but for the date of a moved one.
+#
+# Why custom libraries: PSY-Q 3.5's PSYLINK 2.37 takes library modules by scanning the inclib list from the top, and
+# each library in MEMBER order, for the first module that defines a symbol still undefined; after each module it
+# starts again from the top. The original has the libraries in that same list order, but inside a library its
+# modules are not in the stock member order. With the members of each library in the original's order, 2.37 gives
+# the original's SDK order from plain inclib lines. The lists below give that order. How the original got it is
+# not known.
+#
+# Only the libraries that need it are built. makefile.link takes 2MBYTE.OBJ, LIBSN.LIB and LIBPRESS.LIB from the SDK
+# as they are: their stock order gives the original's link.
+#
+# The "sdklib" recipe of the makefile must copy every library that a "move" or "remove" line names.
+#
+# Lines (a name may have several "move" lines; they are read from top to bottom):
+#   stock NAME BYTES COUNT   the size and member count that PSY-Q 3.5's PSX\LIB\NAME must have (one line for every
+#                            library that a "move" or "remove" line names)
+#   move LIB MEMBER...       the library ends with the listed members, in the order listed over all its "move" lines.
+#                            The members not listed are never taken by this link and keep their stock order in front.
+#                            (Only LIBCD also lists members that the link does not take: see there.)
+#   remove LIB MEMBER        leave the member out
+#   stub NAME SYMBOL...      write an object that only refers to the symbols (no bytes, no definitions)
+# A member may be listed only once, in "move" or in "remove".
+
+stock  LIBSPU.LIB 70413 68
+stock  LIBSND.LIB 104823 83
+stock  LIBETC.LIB 10303 7
+stock  LIBCD.LIB 58909 25
+stock  LIBGTE.LIB 256387 236
+stock  LIBGPU.LIB 68311 12
+stock  LIBCARD.LIB 2292 14
+stock  LIBAPI.LIB 13536 75
+stock  LIBC.LIB 12931 56
+
+# FGO_04 (RotMatrixX) is in the original's SDK text, at the head of the LIBGTE modules, but nothing in the main
+# executable calls it: only the stage overlays do, and they are still placeholders. An object with just the
+# reference makes the link take it.
+stub   GTEREFS.OBJ RotMatrixX
+
+move   LIBSPU.LIB S_GKS S_CRWA S_M_UTIL SPU S_M S_INI S_RMP S_DCB S_SNV S_M_INIT S_IT S_SAV
+move   LIBSPU.LIB S_I S_SR S_SRMP S_M_M S_M_INT S_SCA S_SRD S_STM S_STSA S_W S_ITC S_M_F
+
+move   LIBSND.LIB VM_G VMANAGER VM_VSU SSVOL SSINIT_C SSREPLAY VS_MONO UT_RON SSINIT UT_REV SSSTART SSTICK
+move   LIBSND.LIB UT_RDEP VS_SRV VS_VH SCSMVOL SCSRVOL VS_VTB SSTABLE SEQINIT SEQREAD ADSR UT_RFB UT_GVA
+move   LIBSND.LIB UT_SVA UT_ROFF VM_DON NEXT UT_RDEL UT_GPA VM_DOFF VOL SSPLAY SCSSVOL VS_VTC STOP SSCALL
+move   LIBSND.LIB PAUSE TEMPO DECRE REPLAY VS_VAB PLAY SSCLOSE CRES SSPAUSE SCSSATTR
+
+move   LIBETC.LIB PAD VMODE INTR INTR_DMA INTR_VB VSYNC
+
+move   LIBCD.LIB CDREAD SYS BIOS EVENT C_002 C_003 CDREAD2 C_005 C_008 C_011 C_010 CDROM C_009 C_004 C_007
+# LIBCD's ten members that the link does not take, in stock order, behind the ones it takes. MOVIE.C refers to
+# StCdIntrFlag, an uninitialised global of CDROM and of C_002 to C_015, and PSYLINK takes the first member in the
+# library's order that lists it. So no member that the link does not take may come before C_002. Where such members
+# lie is a choice of this build: nothing in the original shows it.
+move   LIBCD.LIB TOC ISO9660 TYPE CDREADE CDPLAY C_006 C_012 C_013 C_014 C_015
+
+move   LIBGTE.LIB FGO_04 COR_06 FGO_05 FGO_06 CMB_02 FGO_00 RATAN CSTBL MSC01 MTX_08 MSC09 MTX_05 SMP_00
+move   LIBGTE.LIB REG10 MSC06 FGO_02 MTX_09 MSC02 REG13 MSC00 PATCHGTE REG12 MTX_00 SQRTBL SINCOS DVGT3_04
+move   LIBGTE.LIB REG04 CMB_06 MTX_06 DIVGT3A MTX_10 MTX_03 MTX_11 FGO_01 MTX_12 GEO_01 GEO_00 MTX_04
+
+move   LIBGPU.LIB SYS PRIM TMD EXT
+
+# LIBCARD and LIBAPI both hold C112 (_bu_init), with the same 16 bytes of code. LIBCARD comes first in the list, so
+# the link would take LIBCARD's, among the LIBCARD modules; the original has those bytes among the LIBAPI modules.
+remove LIBCARD.LIB C112
+move   LIBCARD.LIB C172 C171 CARD A78 A74 A75 A80
+
+move   LIBAPI.LIB A22 A36 A51 A54 C73 A53 A14 A12 A68 A20 A65 COUNTER A15 A07 A25 A21 A16 A91 C57 A24 C112
+move   LIBAPI.LIB A67 A08 A52 A10 A11 A37 L10 A50 C114 A66 A23 A94 C68
+
+move   LIBC.LIB C43 C42 C63 C19 C25 A63

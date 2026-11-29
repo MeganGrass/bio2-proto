@@ -1,0 +1,225 @@
+# Resident Evil 2 Prototype (1996.11.06)
+# The uninitialised globals ("commons"), which PSY-Q 3.5's PSYLINK 2.37 allocates after all .bss, and the end of
+# .bss.  tools\bssfill.exe makes the stand-ins from the HOLD lines, and after the link requires every line's name at
+# its address (tools\link.txt).
+#
+# UNFINISHED: a HOLD line is a stand-in: a common of the build's own that holds bytes which no source defines.  It is
+# not a game object (no C declares or refers to it) and its bytes count as .bss without a source.
+#   HOLD A|Z address size name   A: in HOLDA.OBJ, included before the game's objects; Z: in HOLDZ.OBJ, included
+#                                after them (this places it against a game global of its bucket)
+#   COMMON address name          a common that C or an SDK library member declares
+#   END address                  the end of .bss
+#
+# HOLD lines are maintained by hand: the name puts the stand-in in a hash bucket that sorts into its place.  COMMON
+# and END lines are written by the developer's layout script from the objects; do not edit them by hand.
+
+HOLD Z 0x8008FF7C 0x8 unsourced_8008FF7C_0auz
+HOLD Z 0x800A73A8 0x10 unsourced_800A73A8_7zzz
+HOLD Z 0x800AA548 0x88 unsourced_800AA548_Awzz
+HOLD Z 0x800AA5EC 0xAC unsourced_800AA5EC_Czzz
+HOLD Z 0x800B22C8 0x4 unsourced_800B22C8_0bzzz
+HOLD Z 0x800B235C 0x4 unsourced_800B235C_0pzzz
+HOLD Z 0x800B2364 0x4 unsourced_800B2364_7zzzz
+HOLD A 0x800B23EC 0x4 unsourced_800B23EC_0fzzz
+HOLD Z 0x800B241C 0x4 unsourced_800B241C_8zzzz
+HOLD Z 0x800B24F8 0x4 unsourced_800B24F8_Auzzz
+HOLD Z 0x800B2590 0x4 unsourced_800B2590_rzzzz
+HOLD Z 0x800B25B8 0x4 unsourced_800B25B8_tzzzz
+HOLD Z 0x800B2670 0x4 unsourced_800B2670_x
+HOLD Z 0x800B2820 0x4 unsourced_800B2820_0R
+HOLD Z 0x800B2850 0x8 unsourced_800B2850_0f
+HOLD Z 0x800B2880 0xA0 unsourced_800B2880_0g
+HOLD A 0x800B3F90 0x4 unsourced_800B3F90_Gz
+HOLD Z 0x800B5280 0x8 unsourced_800B5280_sz
+HOLD Z 0x800B52E0 0x4 unsourced_800B52E0_0Pz
+HOLD Z 0x800B52F4 0x20 unsourced_800B52F4_0Tz
+HOLD Z 0x800B5348 0x4 unsourced_800B5348_0oz
+HOLD A 0x800B5368 0x4 unsourced_800B5368_8zz
+HOLD A 0x800B556C 0x4 unsourced_800B556C_0vz
+HOLD Z 0x800B8298 0x4 unsourced_800B8298_Avz
+HOLD Z 0x800B8978 0x8 unsourced_800B8978_Bzz
+HOLD Z 0x800B8AAC 0x4 unsourced_800B8AAC_0uz
+HOLD Z 0x800B8BD0 0x10E4 unsourced_800B8BD0_Bzz
+HOLD Z 0x800BB4C0 0x4 unsourced_800BB4C0_Tzz
+HOLD Z 0x800BB4DC 0x20 unsourced_800BB4DC_Mzz
+HOLD Z 0x800BBEE8 0x4 unsourced_800BBEE8_pzz
+HOLD Z 0x800BBEF8 0x4 unsourced_800BBEF8_uzz
+HOLD Z 0x800BBF40 0x2630 unsourced_800BBF40_0bzz
+HOLD A 0x800BEDA0 0xCC unsourced_800BEDA0_0Vzz
+HOLD Z 0x800BEE7C 0x4 unsourced_800BEE7C_0Pzz
+
+COMMON 0x8008FF84 _svm_okon1
+COMMON 0x8008FF88 _svm_okon2
+COMMON 0x8008FF8C _svm_orev1
+COMMON 0x8008FF90 _svm_orev2
+COMMON 0x8008FF94 Trans
+COMMON 0x800A73B8 Espwk
+COMMON 0x800AA538 SA_sv0
+COMMON 0x800AA540 SA_sv1
+COMMON 0x800AA5D0 EspInitReg0
+COMMON 0x800AA5D4 EspInitReg1
+COMMON 0x800AA5D8 EspInitReg2
+COMMON 0x800AA5DC EspInitReg3
+COMMON 0x800AA5E0 Stframe_no
+COMMON 0x800AA5E4 S_dat0
+COMMON 0x800AA5E8 S_dat1
+COMMON 0x800AA698 G
+COMMON 0x800B21EC Vab_id
+COMMON 0x800B21F4 _svm_rattr
+COMMON 0x800B2208 Stsector_offset
+COMMON 0x800B220C Door_Camera_Work
+COMMON 0x800B223C StRgb24
+COMMON 0x800B2240 StMode
+COMMON 0x800B2244 Cd_vol
+COMMON 0x800B2248 Esp_dt
+COMMON 0x800B22CC Se_pri
+COMMON 0x800B22D4 Esp_mv
+COMMON 0x800B2354 Pl_atari_ofs_adj
+COMMON 0x800B2360 Map_aot_ctr
+COMMON 0x800B2368 Map_aot_ary
+COMMON 0x800B23E8 Movie_cd_cur_sec
+COMMON 0x800B23F0 kodata
+COMMON 0x800B23F4 pDwork
+COMMON 0x800B2420 Entory
+COMMON 0x800B24B0 StFunc1
+COMMON 0x800B24B4 StFunc2
+COMMON 0x800B24B8 _svm_vab_pg
+COMMON 0x800B24FC StCdIntrFlag
+COMMON 0x800B2500 _svm_vab_vh
+COMMON 0x800B2540 _svm_damper
+COMMON 0x800B2544 _svm_vab_tn
+COMMON 0x800B2584 pPsp_wk_ary
+COMMON 0x800B2588 Seq_Data_Ptr
+COMMON 0x800B258C ko_link_ptr
+COMMON 0x800B2594 pT_head
+COMMON 0x800B2598 Vab_hdr
+COMMON 0x800B25B4 Channel
+COMMON 0x800B25BC St
+COMMON 0x800B266C StCHANNEL
+COMMON 0x800B2674 StStartFrame
+COMMON 0x800B2678 _svm_stereo_mono
+COMMON 0x800B267C Cc_work
+COMMON 0x800B2824 Pan_vol
+COMMON 0x800B2828 pMovie_bgdat
+COMMON 0x800B282C Om_fall_old_dir_x
+COMMON 0x800B2830 pVm_frm
+COMMON 0x800B2834 Om_fall_old_dir_y
+COMMON 0x800B2838 Om_fall_old_dir_z
+COMMON 0x800B283C _snd_ev_flag
+COMMON 0x800B2840 Rev_vol
+COMMON 0x800B2844 pOrg_sv
+COMMON 0x800B2848 gpPl_pac_ptr
+COMMON 0x800B284C kMaxPrograms
+COMMON 0x800B2858 Sca_shape_rtn_tbl
+COMMON 0x800B2920 Monitor
+COMMON 0x800B2B28 _svm_pg
+COMMON 0x800B2B2C gpPl_tmd_ptr
+COMMON 0x800B2B30 _svm_vg
+COMMON 0x800B2B34 _svm_vh
+COMMON 0x800B2B38 Cd_drive_sts_last
+COMMON 0x800B2B3C _svm_tn
+COMMON 0x800B2B40 CChannel
+COMMON 0x800B2B44 Bgm
+COMMON 0x800B2B48 gpPl_pac2_ptr
+COMMON 0x800B2B4C Sce
+COMMON 0x800B3F80 Loc
+COMMON 0x800B3F84 PadIdentifier
+COMMON 0x800B3F88 Mbgm_vabh_adr
+COMMON 0x800B3F8C Sbgm_vab_addr
+COMMON 0x800B3F94 RevD_vol
+COMMON 0x800B3F98 Ob_model
+COMMON 0x800B5218 Fade_rtn
+COMMON 0x800B521C gpPl_tmd2_ptr
+COMMON 0x800B5220 StFinalSector
+COMMON 0x800B5224 Die_demo_ctrl
+COMMON 0x800B5268 Xa_active_sec
+COMMON 0x800B526C Om_fall_dir_x
+COMMON 0x800B5270 Xa_finish_adr
+COMMON 0x800B5274 Main_vol
+COMMON 0x800B5278 Om_fall_dir_y
+COMMON 0x800B527C Om_fall_dir_z
+COMMON 0x800B5288 GsWSMATRIX
+COMMON 0x800B52A8 spuVmMaxVoice
+COMMON 0x800B52AC Seq_ctrl
+COMMON 0x800B52C4 pEf_work
+COMMON 0x800B52C8 pBs_size
+COMMON 0x800B52CC pVm_disp
+COMMON 0x800B52D0 Xa_bgn_sector
+COMMON 0x800B52D4 Mov_wait
+COMMON 0x800B52D8 pCfg_scr_work
+COMMON 0x800B52DC _svm_vcf
+COMMON 0x800B52E4 _snd_openflag
+COMMON 0x800B52E8 pVm_work
+COMMON 0x800B52EC Model_tr_time_hcnt
+COMMON 0x800B5314 _svm_cur
+COMMON 0x800B5334 _svm_vab_used
+COMMON 0x800B5344 link_ptr
+COMMON 0x800B534C pMovie_result
+COMMON 0x800B5350 StEmu_Idx
+COMMON 0x800B5354 Fade_mode
+COMMON 0x800B5358 Game
+COMMON 0x800B535C _svm_auto_kof_mode
+COMMON 0x800B5360 Fade_time
+COMMON 0x800B5364 DrOfs_tbl
+COMMON 0x800B536C Main
+COMMON 0x800B5570 pBgm
+COMMON 0x800B5574 Line
+COMMON 0x800B828C Em_cur_area_id
+COMMON 0x800B8290 Em_dst_area_id
+COMMON 0x800B8294 ScaOm_ptr
+COMMON 0x800B829C Moji
+COMMON 0x800B8544 Bg_tim_wd
+COMMON 0x800B8548 Bg_tim_ht
+COMMON 0x800B854C Bg_tim_on
+COMMON 0x800B8550 Door
+COMMON 0x800B8774 Seq_table
+COMMON 0x800B8980 pAtv
+COMMON 0x800B8984 Movie_str_file_size_out
+COMMON 0x800B8988 pPl_wp_pac_bak
+COMMON 0x800B898C Die_screen_tbl
+COMMON 0x800B8AB0 Die_fonts
+COMMON 0x800B9CB4 _que
+COMMON 0x800BB4B4 pPl_wp_tmd_bak
+COMMON 0x800BB4B8 Cd_fail_status
+COMMON 0x800BB4BC VBLANK_MINUS
+COMMON 0x800BB4C4 StRingIdx1
+COMMON 0x800BB4C8 StRingIdx2
+COMMON 0x800BB4CC StRingIdx3
+COMMON 0x800BB4D0 SpuCommonError
+COMMON 0x800BB4D4 pPsp_prim
+COMMON 0x800BB4FC Xa_status
+COMMON 0x800BB500 _ss_score
+COMMON 0x800BB580 _SsMarkCallback
+COMMON 0x800BBD80 pMovie_disp_wk
+COMMON 0x800BBD84 _snd_seq_s_max
+COMMON 0x800BBD88 StEmu_Addr
+COMMON 0x800BBD8C _snd_seq_t_max
+COMMON 0x800BBD90 pPl_wp_pac2_bak
+COMMON 0x800BBD94 StEndFrame
+COMMON 0x800BBD98 StSTART_FLAG
+COMMON 0x800BBD9C pCAot
+COMMON 0x800BBDA0 StRingBase
+COMMON 0x800BBDA4 StRingAddr
+COMMON 0x800BBDA8 _svm_vab_total
+COMMON 0x800BBDE8 Old_Fatari
+COMMON 0x800BBDEC MainVbSize
+COMMON 0x800BBDF0 Eff_id_buf
+COMMON 0x800BBE00 _svm_vab_count
+COMMON 0x800BBE04 pPl_wp_tmd2_bak
+COMMON 0x800BBE08 _svm_vab_start
+COMMON 0x800BBE48 Sca_ck_vec
+COMMON 0x800BBE58 Map_Uatari
+COMMON 0x800BBE5C DbgMenu_wk
+COMMON 0x800BBEEC Old_Uatari
+COMMON 0x800BBEF0 Cd_res_dat
+COMMON 0x800BBEFC _svm_brr_start_addr
+COMMON 0x800BBF3C pMovie_Loc
+COMMON 0x800BE570 Cd_rd_ctrl
+COMMON 0x800BED84 XaCtrlWork
+COMMON 0x800BEE6C Xa_loc_buf
+COMMON 0x800BEE70 Cd_read_sec_pos
+COMMON 0x800BEE74 StRingSize
+COMMON 0x800BEE78 _svm_okof1
+COMMON 0x800BEE80 _svm_okof2
+
+END 0x800BEE84

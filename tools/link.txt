@@ -1,0 +1,172 @@
+Linking PSX.EXE and the overlays
+================================
+
+make links OBJ\PSX\PSX.EXE and the seven overlay files (TITLE.BIN, STAGE1.BIN - STAGE6.BIN) in one run of PSY-Q
+3.5's PSYLINK 2.37, under DOSBox, from the checked-in script makefile.link: the main executable from the compiled
+units, the .S files and the PSY-Q 3.5 libraries, each overlay from its own group. The build uses make, batch and the C
+tools in tools\, each .exe beside its source (as in bio2-ds, nothing in the build compiles them: after changing a
+tool's source, rebuild its .exe by hand with the Visual Studio C compiler,
+    cl /nologo /O2 /MT /D_CRT_SECURE_NO_WARNINGS /D_CRT_NONSTDC_NO_WARNINGS /Fo<folder outside the project>\
+       /Fe:tools\NAME.exe tools\NAME.c
+). It needs no Python and nothing from the prototype.
+
+The file is not built from source alone. Some stretches of .bss have no source: they are held by stand-ins (see
+"Uninitialised globals" below). makefile.link also gives a few addresses with equ lines: the entry functions of
+the seven overlay tasks. No initialised byte comes from anywhere but source and the SDK.
+
+A built PSX.EXE is not the prototype's file bit for bit: it carries the date and time of its own build (see "The
+serial string" below). That is the only difference by design, and the only exception to the matching rules.
+
+Needed
+------
+
+- setup.bat, run once: it builds GCC 2.6.3 if it is not there yet (tools\build_gcc.bat) and the custom libraries
+  ("make sdklib", which needs DOSBox too). Run it again after changing tools\sdk_order.txt or tools\sdkroot.ini.
+  "make sdklib" copies the libraries it changes with plain "copy" lines, as bio2-ds does, so the PSYQ_3_5 path may not
+  hold a space (it stops if it does).
+- tools\sdkroot.ini: PSYQ_4_0, PSYQ_3_5 and DOSBOX (DOSBox 0.74). The SDK is used where it is installed and is only
+  read: no header, unchanged library, object or program of it is copied into the project. The compiler reads PSY-Q
+  3.5's headers through PSY-Q 4.0's CPPPSX.EXE (ccps.exe).
+
+Steps of the build
+------------------
+
+1. Delete the last run's outputs and objects. Stops the build if PSX.EXE cannot be deleted.
+2. gen_serial.exe rewrites Bio2\def\SERIAL.H with the date and time of this build, before anything is compiled. Stops
+   the build if the file cannot be written.
+3. Compile every unit, and assemble ASM.S and SBSS.S, into OBJ\PSX (all of them, every run).
+   ccps.exe, lf2crlf.exe, ASPSX.
+4. Make the two stand-in objects, HOLDA.OBJ and HOLDZ.OBJ, in OBJ\PSX\fill. bssfill.exe gen, ASPSX.
+5. gen_linkscript.exe resolves makefile.link into OBJ\PSX\PSX.LNK. Stops the build if a source is not included
+   (the overlay units that OVL_NAMES in the makefile lists apart), if an included game object has no source or is one
+   of those units', if a file is listed twice, is missing, lies outside @OUT@, tools\custom-sdk and @PSYQ_3_5@, or
+   has no 8.3 name below its directory, or if a group's file(...) is not @OUT@\NAME.BIN or two groups write one file.
+6. doslink.exe links under DOSBox. Stops the build if DOSBox or the linker is missing, if DOSBox does not end within
+   5 minutes, if the linker's log does not report completion without errors, or if PSX.CPE, .MAP, .SYM or an
+   overlay's .BIN was not written.
+7. bssfill.exe check stops the build if a global or stand-in of bssfill.txt is not at its address in the linker's
+   map, if .bss does not end where the table says, or if a game object declares, defines or refers to a stand-in's
+   name.
+8. cpe2exe.exe writes the PS-X EXE header.
+
+Nothing is patched after the link, and makefile.link is never rewritten: gen_linkscript.exe writes the resolved
+script into the output directory.
+
+DOSBox is started with its own configuration (OBJ\PSX\BOX.CFG), SDL's dummy video and audio drivers (no window) and
+no console. DOSBox 0.74 does not read or write the user's configuration when it is given one with -conf. After a good
+link, doslink.exe deletes BOX.CFG and the stdout.txt and stderr.txt that DOSBox writes. It mounts three directories:
+
+    C:  OBJ\PSX                          PSX.LNK, the game objects and the stand-ins; the linker's outputs
+    S:  PSYQ_3_5 of tools\sdkroot.ini    PSYQ\PSYLINK.EXE, which runs from there, 2MBYTE.OBJ and the stock libraries
+    T:  tools\custom-sdk                 the reordered libraries and GTEREFS.OBJ
+
+S: and T: are mounted as CD-ROM drives ("-t cdrom"): DOSBox refuses to write, create or delete anything on them.
+
+The serial string
+-----------------
+
+As in bio2-ds, Serial_no (35 bytes, in Bio2\def\SERIAL.H, which CD.C includes) holds the date and time of the build:
+"CAPCOM-Mon dd yyyy-hh:mm:ss-CAPCOM", with the build machine's local time. tools\gen_serial.exe writes the whole of
+SERIAL.H at the start of every build, with the prototype's value as a comment:
+
+    // UCHAR Serial_no[35] = "CAPCOM-Nov  6 1996-13:09:19-CAPCOM";
+
+Do not edit SERIAL.H by hand; change tools\gen_serial.c (and rebuild its .exe). So two builds of the same sources give
+two PSX.EXE files that differ in the bytes of that date and time and in nothing else, and neither is the prototype's
+file: they differ from it in some of the 20 bytes at file offset 0x606F7 - 0x6070A. Everything else must equal the
+prototype's, "CAPCOM-", "-CAPCOM", the zero that ends the string and its place included. No overlay .BIN includes
+SERIAL.H, so the .BIN files do not change from build to build. This is the only exception to the matching rules; it
+does not make unsourced .bss, the equ addresses or the placeholder overlays any less unfinished.
+
+Uninitialised globals
+---------------------
+
+The globals without an initialiser are tentative definitions in the C of their unit (the extern declaration is in
+the unit's header). Such a global is a "common": PSY-Q 3.5's PSYLINK 2.37 allocates every common, the game's and
+the SDK's, after all .bss, and places them by the name's hash bucket, (the sum of its characters + its length)
+mod 512, in ascending order, each on a 4-byte boundary, with the declared size. So the NAME of a global fixes its
+place, and a global that is renamed, added, removed or resized (past the next 4-byte step) moves the ones after
+it. Bio2\config\bssfill.txt lists the address of every one; step 7 checks them.
+
+Globals of one bucket:
+
+- A name from an include (the game's) lies below a name that an inclib library lists (the SDK's).
+- Of two game names, the one the linker reads later lies lower. It reads the include lines from the top, and in
+  each object the records of every name it mentions: a unit that only refers to a name counts too. Within one
+  object ASPSX orders the records by the sum of the name's characters mod 256, so of two names that one object
+  mentions first, the one with the smaller sum lies higher; with equal sums the order of appearance decides.
+
+Include order, or a name, can therefore place a global wrongly without changing any code. Keep this in mind when
+adding or renaming a global, or moving one to another unit.
+
+A name must also not be one that a library lists unless it means that global: a game global of such a name can
+make the linker take the library member.
+
+The stand-ins: where no source defines the bytes between two globals, the build declares a common of its own, a
+stand-in, whose name (unsourced_<address>_...) puts it there. Bio2\config\bssfill.txt lists them (HOLD lines) and
+bssfill.exe writes them into two objects, because of the order within a bucket: HOLDA.OBJ, included first, holds
+those that must lie above a game global of their bucket, and HOLDZ.OBJ, included after the game's objects, the
+others. They are build files only: they are not game objects, no C declares or refers to them, no padding or
+filler object is added to C for them, and their bytes still count as .bss without a source. A stand-in goes away
+when the bytes it holds get a source.
+
+The SDK: inclib, from reordered libraries where the order needs it
+-----------------------------------------------------------------
+
+PSYLINK 2.37 scans the inclib lines from the top, and each library in member order, for the first member that
+defines an undefined symbol, then starts again from the top. With the stock PSY-Q 3.5 libraries that gives the
+right modules in another order than the prototype's. With the stock LIBSN and LIBPRESS the order is the
+prototype's, and they are linked as they are. For the other nine, "make sdklib" makes a library in tools\custom-sdk
+with its linked members in the prototype's order, as bio2-ds's "sdklib" changes its libraries:
+
+1. It copies the nine stock libraries there and clears their read-only flag (LIBSND.LIB's copy is SNDWORK.LIB).
+2. sdklibbuild.exe checks that each copy is the stock library of the size and member count that sdk_order.txt gives,
+   and that every listed member is in it once.
+3. It runs PSY-Q 3.5's PSYLIB (PSYQ\PSYLIB.EXE, version 1.04, a DOS program) on the copies under DOSBox, with the SDK
+   mounted read-only: "/d" removes a member, "/x" extracts the members to move, and "/u" updates the library from the
+   extracted files in the listed order. "/u" takes a member out and appends it. Each command gets at most 10 members,
+   in a list file ("@list"): this PSYLIB cannot create another file after the 14th that one "/x" extracts. The
+   extracted .OBJ files are deleted.
+4. DOSBox gives no exit code and PSYLIB goes on after a failure, so it reads every library back: each entry must be
+   the stock entry of that name, byte for byte but for its date (a moved member gets the date of the extracted file),
+   in the wanted order, with nothing missing or added.
+5. It writes GTEREFS.OBJ and, last, renames SNDWORK.LIB to LIBSND.LIB.
+
+LIBSND.LIB is deleted first and made last: the makefile asks for setup.bat while it is missing. A run of
+sdklibbuild.exe that fails also removes the other libraries, the stub and what PSYLIB left, and prints PSYLIB's
+messages. Because of the dates, two runs do not write the same library files; the linker's outputs are the same.
+
+LIBCD's members that the link does not take are also moved, behind the ones it takes, so that the reference to
+StCdIntrFlag in MOVIE.C takes no further member (sdk_order.txt says why).
+
+PSY-Q 4.0 PSYLIB must not be used instead: it puts a NUL byte before the name of each uninitialised global in the
+directory of a member that it moves, and 2.37 then does not take the member for that name. (LIBSND's VM_G holds
+nothing but such globals: without them it would drop out of the link.) PSY-Q 3.5's PSYLIB keeps the directory as
+it is, and step 4 refuses a changed one.
+
+No SDK module is listed in the script but:
+
+- 2MBYTE.OBJ, which is included.
+- GTEREFS.OBJ (no bytes), which refers to RotMatrixX: only the stage overlays call it.
+- C112 is removed from the copy of LIBCARD: LIBAPI holds the same bytes, where the prototype has them.
+- SBSS.OBJ (Bio2\def\SBSS.S) puts the label __sbss_obj at the start of .sbss.
+
+In 2.37 scripts hexadecimal is written $80010000 (0x is refused), files need 8.3 names under DOSBox, and every
+common is aligned to 4. A group without obj() takes the address it is placed at. An equ cannot be given as an
+expression of another symbol.
+
+Overlays
+--------
+
+As in bio2-ds, each overlay is a group of makefile.link: obj($80100000), the address it is loaded at, and
+file("@OUT@\NAME.BIN"), the file it is written to. Its objects are compiled with -Wa,sNAME, which names their
+sections NAME.rdata, NAME.text ..., and the group places those under its name. gen_linkscript.exe turns the
+file name into C:\NAME.BIN, so the linker writes it into OBJ\PSX.
+
+The seven programs are placeholders. Their own entry functions are named Title_task_stub, Stage1_task_stub ...,
+because the real names (Title_task ...) must have the prototype's addresses, which the main executable's load
+table holds and the equ lines give. The overlay units EM10 and EM40 are compiled and belong to no group yet.
+
+All groups are one link, so a name defined by two of them, or by one of them and the main executable, is an
+error, a library member that an overlay refers to is linked into the main executable, and an uninitialised global
+of an overlay object would be allocated in the main executable's .bss.

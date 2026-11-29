@@ -1,0 +1,4 @@
+# the project sources are LF (UTF-8 without BOM)
+[Bio2/**]
+end_of_line = lf
+charset = utf-8

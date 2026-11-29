@@ -1,0 +1,477 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Bio2">
+      <UniqueIdentifier>{968e0b95-0412-5e83-99d3-444674860991}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Bio2\config">
+      <UniqueIdentifier>{13c545af-8ba5-56de-b71a-73e70144a79f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Bio2\def">
+      <UniqueIdentifier>{dcb47d28-e7ff-5d98-b2a8-faf3adbb0d57}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Bio2\prog">
+      <UniqueIdentifier>{13deb518-9616-5fac-9a19-3b9d833fd82b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Tools">
+      <UniqueIdentifier>{35ef385a-0911-5001-82ba-d56b4ad83801}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Tools\build">
+      <UniqueIdentifier>{2f4555f1-a043-581b-adf4-ab37b448801c}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Tools\lib">
+      <UniqueIdentifier>{4b9b6e14-8dba-566b-b593-312721ad50f1}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="build.bat" />
+    <None Include="makefile" />
+    <None Include="makefile.link" />
+    <None Include="setup.bat" />
+    <None Include="tools\build_gcc.bat">
+      <Filter>Tools\build</Filter>
+    </None>
+    <None Include="tools\sdkroot.ini">
+      <Filter>Tools\lib</Filter>
+    </None>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Bio2\def\MEM_OVL.C">
+      <Filter>Bio2\def</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\ATTACK.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\CD.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\CLUT.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\CONFIG.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\CUT.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\DEBUG.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\DIEDEMO.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\DOOR.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM10.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM40.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM_SET.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM_SUB.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM_SUB2.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\ESP.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\ESP_R.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\GAME.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\JOINT.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\LINE_SCR.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\MAIN.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\MD_SUB.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\MEM_CARD.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\MOJIDISP.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\MONITOR.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\MOVIE.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\OBA.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\OM.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\OMA.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\PAD.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\PLAYER.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\PL_SCE.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\PL_WEP.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\PSP.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\ROOM.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\ROOT_CK.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\SABUN.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\SCA.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\SCE0.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\SCE1.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\SCE2.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\SCE_AT.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\SND.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\SPL_AUTO.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\SPL_SCE.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\STAGE1.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\STAGE2.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\STAGE3.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\STAGE4.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\STAGE5.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\STAGE6.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\STATUS.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\ST_SUB00.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\ST_SUB01.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\ST_SUB04.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\SUB.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\TITLE.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\TRANS.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\VIEW.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="tools\bssfill.c">
+      <Filter>Tools\build</Filter>
+    </ClCompile>
+    <ClCompile Include="tools\ccps.c">
+      <Filter>Tools\build</Filter>
+    </ClCompile>
+    <ClCompile Include="tools\cpe2exe.c">
+      <Filter>Tools\build</Filter>
+    </ClCompile>
+    <ClCompile Include="tools\doslink.c">
+      <Filter>Tools\build</Filter>
+    </ClCompile>
+    <ClCompile Include="tools\gen_linkscript.c">
+      <Filter>Tools\build</Filter>
+    </ClCompile>
+    <ClCompile Include="tools\gen_serial.c">
+      <Filter>Tools\build</Filter>
+    </ClCompile>
+    <ClCompile Include="tools\lf2crlf.c">
+      <Filter>Tools\build</Filter>
+    </ClCompile>
+    <ClCompile Include="tools\projcheck.c">
+      <Filter>Tools\build</Filter>
+    </ClCompile>
+    <ClCompile Include="tools\sdklibbuild.c">
+      <Filter>Tools\lib</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="Bio2\def\CONTROLLER.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\FILECODE.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\FILE_LOC.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\FLAG.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\GTE.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\MEM_MAP.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\MEM_OVL.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\OVERLAY.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\SCENARIO.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\SERIAL.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\TYPES.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\ATTACK.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\CD.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\CLUT.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\CONFIG.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\CUT.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\DEBUG.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\DIEDEMO.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\DOOR.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM10.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM40.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM_SET.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM_SUB.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM_SUB2.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\ESP.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\ESP_R.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\GAME.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\JOINT.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\LINE_SCR.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\MAIN.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\MD_SUB.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\MEM_CARD.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\MOJIDISP.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\MONITOR.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\MOVIE.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\OBA.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\OM.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\OMA.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\PAD.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\PLAYER.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\PL_SCE.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\PL_WEP.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\PSP.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\ROOM.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\ROOT_CK.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SABUN.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SCA.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SCE0.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SCE1.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SCE2.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SCE_AT.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SLD.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SND.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SPL_AUTO.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SPL_SCE.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\STAGE1.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\STAGE2.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\STAGE3.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\STAGE4.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\STAGE5.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\STAGE6.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\STATUS.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\ST_SUB00.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\ST_SUB01.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\ST_SUB04.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\SUB.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\TITLE.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\TRANS.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\VIEW.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="tools\dosbox.h">
+      <Filter>Tools\lib</Filter>
+    </ClInclude>
+    <ClInclude Include="tools\sdkroot.h">
+      <Filter>Tools\lib</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <Text Include=".claude\CLAUDE.md" />
+    <Text Include="Bio2\config\bssfill.txt">
+      <Filter>Bio2\config</Filter>
+    </Text>
+    <Text Include="Bio2\def\SBSS.S">
+      <Filter>Bio2\def</Filter>
+    </Text>
+    <Text Include="Bio2\prog\ASM.S">
+      <Filter>Bio2\prog</Filter>
+    </Text>
+    <Text Include="tools\gte_map.txt">
+      <Filter>Tools</Filter>
+    </Text>
+    <Text Include="tools\link.txt">
+      <Filter>Tools</Filter>
+    </Text>
+    <Text Include="tools\sdk_order.txt">
+      <Filter>Tools\lib</Filter>
+    </Text>
+  </ItemGroup>
+</Project>

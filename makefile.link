@@ -1,0 +1,221 @@
+; Resident Evil 2 Prototype (1996.11.06)
+; PSYLINK script of the main executable and the overlays, linked in one run.
+;
+; Linked with PSY-Q 3.5's PSYLINK 2.37, a DOS program that the build runs under DOSBox (tools\doslink.c).
+; The linker does not read this file itself: tools\gen_linkscript.exe writes it to OBJ\PSX\PSX.LNK with each of
+; the three directories below replaced by the drive that DOSBox has it on (8.3 names only below it). This file is
+; never rewritten, and no file is copied: the linker reads each one where it is.
+;	@OUT@			the output directory, OBJ\PSX
+;	tools\custom-sdk	built from PSY-Q 3.5 by "make sdklib" (setup.bat) as tools\sdk_order.txt says
+;	@PSYQ_3_5@		the PSY-Q 3.5 installation of tools\sdkroot.ini
+; No path in this file depends on the machine: every file it names is in one of those three directories.
+; Syntax note for 2.37: hexadecimal numbers are written with $ (0x is refused). The text group names no obj():
+; 2.37 then takes the address it places the group at. Each overlay group names its own.
+;
+; Not all of the linked file comes from source:
+;	"@OUT@\fill\HOLDA.OBJ" and	stand-ins: commons that hold the .bss no source defines (from
+;	"@OUT@\fill\HOLDZ.OBJ"		Bio2\config\bssfill.txt)
+;	the equ lines			addresses of overlay entry functions
+;
+; Uninitialised globals (commons): the game's are tentative definitions in C, the SDK's are in its members, and
+; PSYLINK allocates all of them, and the stand-ins, after all .bss. Their order is by the name's hash bucket, (the
+; sum of its characters + its length) mod 512, so a global's NAME fixes its place: renaming, adding or resizing
+; one moves what follows. At one bucket a name from an include lies below a name that an inclib library lists; of
+; two include names, the one the linker reads later lies lower. So the include order also orders globals of one
+; bucket, by the first object that mentions each name (one that only refers to it counts), and two names first
+; mentioned by the same object are ordered by their records in it (ASPSX: by the sum of their characters mod 256,
+; the smaller sum higher). tools\bssfill.exe checks every address after the link (Bio2\config\bssfill.txt).
+
+	org	$80010000
+	regs	pc=__SN_ENTRY_POINT
+text	group
+	section .rdata,text
+	section .text,text
+	section .ctors,text
+	section .dtors,text
+	section .sdata,text
+	section .data,text
+	section .sbss,text
+	section .bss,text
+
+; The stand-ins that must lie above a game global of their bucket: read first, so they get the higher address.
+	include	"@OUT@\fill\HOLDA.OBJ"
+
+; The game's objects, in the order of the original's .text. ASM.OBJ is first of them (its .rdata is at the start of
+; the image).
+	include	"@OUT@\ASM.OBJ"
+	include	"@OUT@\ATTACK.OBJ"
+	include	"@OUT@\CD.OBJ"
+	include	"@OUT@\CLUT.OBJ"
+	include	"@OUT@\CUT.OBJ"
+	include	"@OUT@\DEBUG.OBJ"
+	include	"@OUT@\DIEDEMO.OBJ"
+	include	"@OUT@\DOOR.OBJ"
+	include	"@OUT@\ESP_R.OBJ"
+	include	"@OUT@\ESP.OBJ"
+	include	"@OUT@\EM_SET.OBJ"
+	include	"@OUT@\EM_SUB.OBJ"
+	include	"@OUT@\EM_SUB2.OBJ"
+	include	"@OUT@\GAME.OBJ"
+	include	"@OUT@\JOINT.OBJ"
+	include	"@OUT@\LINE_SCR.OBJ"
+	include	"@OUT@\MAIN.OBJ"
+	include	"@OUT@\MD_SUB.OBJ"
+	include	"@OUT@\MEM_CARD.OBJ"
+	include	"@OUT@\MOJIDISP.OBJ"
+	include	"@OUT@\MONITOR.OBJ"
+	include	"@OUT@\MOVIE.OBJ"
+	include	"@OUT@\OBA.OBJ"
+	include	"@OUT@\OM.OBJ"
+	include	"@OUT@\OMA.OBJ"
+	include	"@OUT@\CONFIG.OBJ"
+	include	"@OUT@\PAD.OBJ"
+	include	"@OUT@\PL_SCE.OBJ"
+	include	"@OUT@\PLAYER.OBJ"
+	include	"@OUT@\PL_WEP.OBJ"
+	include	"@OUT@\PSP.OBJ"
+	include	"@OUT@\ROOM.OBJ"
+	include	"@OUT@\ROOT_CK.OBJ"
+	include	"@OUT@\SABUN.OBJ"
+	include	"@OUT@\SCA.OBJ"
+	include	"@OUT@\SCE0.OBJ"
+	include	"@OUT@\SCE1.OBJ"
+	include	"@OUT@\SCE2.OBJ"
+	include	"@OUT@\SCE_AT.OBJ"
+	include	"@OUT@\SND.OBJ"
+	include	"@OUT@\STATUS.OBJ"
+	include	"@OUT@\ST_SUB00.OBJ"
+	include	"@OUT@\ST_SUB01.OBJ"
+	include	"@OUT@\ST_SUB04.OBJ"
+	include	"@OUT@\SUB.OBJ"
+	include	"@OUT@\SPL_AUTO.OBJ"
+	include	"@OUT@\SPL_SCE.OBJ"
+	include	"@OUT@\TRANS.OBJ"
+	include	"@OUT@\VIEW.OBJ"
+; data only (Bio2\def\MEM_OVL.C): its .rdata follows the last .rdata of the modules above
+	include	"@OUT@\MEM_OVL.OBJ"
+; The other stand-ins: read after the game's objects, so a game global of their bucket lies above them.
+	include	"@OUT@\fill\HOLDZ.OBJ"
+
+; __sbss_obj, the label at the start of .sbss that MEM_OVL.C refers to (Bio2\def\SBSS.S says why it is needed).
+; It must come before 2MBYTE.OBJ, the first object with .sbss bytes.
+	include	"@OUT@\SBSS.OBJ"
+
+; startup code (PSY-Q 3.5)
+	include	"@PSYQ_3_5@/PSX/LIB/2MBYTE.OBJ"
+; The original has LIBGTE FGO_04 (RotMatrixX) with no caller in the main executable (the stage overlays call
+; it). This object, built by tools\sdklibbuild.exe, has no bytes and only refers to RotMatrixX, so the link takes
+; the module.
+	include	"tools\custom-sdk\GTEREFS.OBJ"
+
+; The SDK, PSY-Q 3.5. No module is listed by name: PSYLINK takes what is referred to. It scans this list from the
+; top, and each library in member order, for the first module that defines a symbol still undefined, and starts
+; again from the top after each one. So this order of the libraries, and the member order inside each, fix where
+; every module lands. LIBSN and LIBPRESS are the SDK's own: their stock order serves. The libraries in
+; tools\custom-sdk are PSY-Q 3.5's with their members put in the original's order (tools\sdk_order.txt); the
+; member bytes are the stock ones. LIBCARD also has its C112 removed, so that LIBAPI's identical C112 is taken
+; where the original has it.
+	inclib	"tools\custom-sdk\LIBSPU.LIB"
+	inclib	"tools\custom-sdk\LIBSND.LIB"
+; only SNDEF (_stacksize, _ramsize) is taken
+	inclib	"@PSYQ_3_5@/PSX/LIB/LIBSN.LIB"
+	inclib	"tools\custom-sdk\LIBETC.LIB"
+	inclib	"tools\custom-sdk\LIBCD.LIB"
+	inclib	"tools\custom-sdk\LIBGTE.LIB"
+	inclib	"tools\custom-sdk\LIBGPU.LIB"
+	inclib	"@PSYQ_3_5@/PSX/LIB/LIBPRESS.LIB"
+	inclib	"tools\custom-sdk\LIBCARD.LIB"
+	inclib	"tools\custom-sdk\LIBAPI.LIB"
+	inclib	"tools\custom-sdk\LIBC.LIB"
+
+; Not from source: the entry functions of the seven overlay tasks, which Ld_task_tbl (MONITOR.C) points at. The
+; overlays below are placeholders: their own functions have other names (Title_task_stub ...) and lie at other
+; addresses, so the original's addresses are given here.
+Title_task	equ	$80101F7C
+Stage1_task	equ	$8011E864
+Stage2_task	equ	$80116EEC
+Stage3_task	equ	$8011CEC0
+Stage4_task	equ	$80118380
+Stage5_task	equ	$8011DCE0
+Stage6_task	equ	$80101DAC
+
+; The overlays. Each is a group of its own, written to its own file; all of them load at $80100000. An overlay's
+; objects are compiled with -Wa,sNAME, which names their sections NAME.rdata, NAME.text ...
+; All seven are placeholders. The overlay units EM10 and EM40 are compiled but belong to no group yet.
+
+TITLE	group	obj($80100000),file("@OUT@\TITLE.BIN")
+	section TITLE.rdata,TITLE
+	section TITLE.text,TITLE
+	section TITLE.ctors,TITLE
+	section TITLE.dtors,TITLE
+	section TITLE.data,TITLE
+	section TITLE.sdata,TITLE
+	section TITLE.sbss,TITLE
+	section TITLE.bss,TITLE
+	include	"@OUT@\TITLE.OBJ"
+
+STAGE1	group	obj($80100000),file("@OUT@\STAGE1.BIN")
+	section STAGE1.rdata,STAGE1
+	section STAGE1.text,STAGE1
+	section STAGE1.ctors,STAGE1
+	section STAGE1.dtors,STAGE1
+	section STAGE1.data,STAGE1
+	section STAGE1.sdata,STAGE1
+	section STAGE1.sbss,STAGE1
+	section STAGE1.bss,STAGE1
+	include	"@OUT@\STAGE1.OBJ"
+
+STAGE2	group	obj($80100000),file("@OUT@\STAGE2.BIN")
+	section STAGE2.rdata,STAGE2
+	section STAGE2.text,STAGE2
+	section STAGE2.ctors,STAGE2
+	section STAGE2.dtors,STAGE2
+	section STAGE2.data,STAGE2
+	section STAGE2.sdata,STAGE2
+	section STAGE2.sbss,STAGE2
+	section STAGE2.bss,STAGE2
+	include	"@OUT@\STAGE2.OBJ"
+
+STAGE3	group	obj($80100000),file("@OUT@\STAGE3.BIN")
+	section STAGE3.rdata,STAGE3
+	section STAGE3.text,STAGE3
+	section STAGE3.ctors,STAGE3
+	section STAGE3.dtors,STAGE3
+	section STAGE3.data,STAGE3
+	section STAGE3.sdata,STAGE3
+	section STAGE3.sbss,STAGE3
+	section STAGE3.bss,STAGE3
+	include	"@OUT@\STAGE3.OBJ"
+
+STAGE4	group	obj($80100000),file("@OUT@\STAGE4.BIN")
+	section STAGE4.rdata,STAGE4
+	section STAGE4.text,STAGE4
+	section STAGE4.ctors,STAGE4
+	section STAGE4.dtors,STAGE4
+	section STAGE4.data,STAGE4
+	section STAGE4.sdata,STAGE4
+	section STAGE4.sbss,STAGE4
+	section STAGE4.bss,STAGE4
+	include	"@OUT@\STAGE4.OBJ"
+
+STAGE5	group	obj($80100000),file("@OUT@\STAGE5.BIN")
+	section STAGE5.rdata,STAGE5
+	section STAGE5.text,STAGE5
+	section STAGE5.ctors,STAGE5
+	section STAGE5.dtors,STAGE5
+	section STAGE5.data,STAGE5
+	section STAGE5.sdata,STAGE5
+	section STAGE5.sbss,STAGE5
+	section STAGE5.bss,STAGE5
+	include	"@OUT@\STAGE5.OBJ"
+
+STAGE6	group	obj($80100000),file("@OUT@\STAGE6.BIN")
+	section STAGE6.rdata,STAGE6
+	section STAGE6.text,STAGE6
+	section STAGE6.ctors,STAGE6
+	section STAGE6.dtors,STAGE6
+	section STAGE6.data,STAGE6
+	section STAGE6.sdata,STAGE6
+	section STAGE6.sbss,STAGE6
+	section STAGE6.bss,STAGE6
+	include	"@OUT@\STAGE6.OBJ"

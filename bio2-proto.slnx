@@ -1,0 +1,11 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+    <Platform Name="PlayStation" />
+  </Configurations>
+  <Project Path="bio2-proto.vcxproj" Id="fad34d20-2fb0-47d8-84f4-0588b348ed6d">
+    <Platform Solution="*|x86" Project="Win32" />
+    <Platform Solution="*|PlayStation" Project="x64" />
+  </Project>
+</Solution>
