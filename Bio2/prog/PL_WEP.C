@@ -8,6 +8,7 @@
  *  D:\Bio2\prog\PL_WEP.C
  */
 
+#define PL_WEP_C
 #include "DEF\TYPES.H"
 #include <LIBGPU.H>
 #include <LIBGTE.H>

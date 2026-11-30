@@ -41,9 +41,16 @@ VOID Sa_dat_set(ENEMY_WORK* pEm, ULONG* pSa);
     pP_ptr->Key_rot.pad on the second, into the part's vertices; then does the
     same for the positions of the parts that its KO link entry lists. pP_ptr
     must be a part of G.pEm that has an entry. The results replace the vertices
-    and positions
+    and positions.
+
+    declared without a parameter list outside SABUN.C: a character routine
+    passes a second argument, which is not read
  */
+#ifdef SABUN_C
 VOID Sa_parts_mod(PARTS_W* pP_ptr);
+#else
+VOID Sa_parts_mod();
+#endif
 
 /*
     blends pHdr[1] short vectors: pDst = (pA * Rate + pB * (0x1000 - Rate)) >> 12.

@@ -35,7 +35,8 @@
 
 #define LINKER          "PSYQ\\PSYLINK.EXE"
 #define CUSTOM_SDK      "tools\\custom-sdk"
-#define OPTIONS         "/c /m"
+/* /n: PSYLINK's default limit on the number of modules is too low for this link */
+#define OPTIONS         "/c /m /n 1024"
 #define MAX_OVERLAYS    256
 
 static const char* const OUTPUTS[] = { "PSX.CPE", "PSX.MAP", "PSX.SYM" };

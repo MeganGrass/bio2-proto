@@ -16,13 +16,10 @@
 // prototypes
 
 /*
-    entry function of the stage 6 overlay, run as a task from Ld_task_tbl
+    entry function of the stage 6 overlay, run as a task from Ld_task_tbl:
+    stores the routines of the stage's characters in Em_move_tbl, points pBs_size
+    and G.pBs_check_sum at the stage's background tables and ends the task
  */
 VOID Stage6_task(VOID);
-
-/*
-    stand in for Stage6_task in the placeholder program of the stage 6 overlay; does nothing
- */
-VOID Stage6_task_stub(VOID);
 
 #endif      // STAGE6_H

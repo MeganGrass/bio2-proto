@@ -116,8 +116,14 @@ VOID Pl_move_vram_cycle(VOID);
 /*
     adds add to the counter of copy no; at 120 or more, clears it, moves the copy
     on to its next picture (at most 2) and adds it to the ordering table
+    declared without a parameter list outside PL_WEP.C: EM20 passes a table byte
+    unconverted
  */
+#ifdef PL_WEP_C
 VOID Pl_move_vram_add(SCHAR no, UCHAR add);
+#else
+VOID Pl_move_vram_add();
+#endif
 
 /*
     empty

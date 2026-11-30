@@ -498,8 +498,8 @@ ULONG Sce_em_set(SCE_TASK* pSce)
     D1 = (ULONG)G.pFree_work;
     pEm->pAt_size = &Em_at_size_dmy;
     pEm->pAt_pos = (AT_POS*)D1;
-    Memclr((VOID*)D1, 3);
-    D1 += 0xC;
+    Memclr((VOID*)D1, sizeof(AT_POS) / 4);
+    D1 += sizeof(AT_POS);
     if (pEm->Id != Sce.C_id)
     {
         Sce.C_id = pData[0];
@@ -588,7 +588,7 @@ VOID Sce_em_wait_set(ENEMY_WORK* pSrc)
             pEm->Id = pSrc->Id;
             pEm->pAt_size = pSrc->pAt_size;
             pEm->pAt_pos = pSrc->pAt_pos;
-            Memclr(pEm->pAt_pos, 3);
+            Memclr(pEm->pAt_pos, sizeof(AT_POS) / 4);
             pEm->Root_ck_cnt = pSrc->Root_ck_cnt;
             pEm->pSub0_kan_t_ptr = pSrc->pSub0_kan_t_ptr;
             pEm->pSub0_seq_t_ptr = pSrc->pSub0_seq_t_ptr;

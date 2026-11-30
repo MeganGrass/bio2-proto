@@ -8,6 +8,7 @@
  *  D:\Bio2\prog\SCA.C
  */
 
+#define SCA_C
 #include "DEF\TYPES.H"
 #include <LIBGTE.H>
 #include <ABS.H>

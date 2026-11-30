@@ -93,8 +93,15 @@ ULONG Sca_get_area(VECTOR* pPos, SVECTOR* pOfs, LONG Cx, LONG Cz);
     when they have Type bit 7 and hold the point. Clears Be_flg 0x30 first and
     then does nothing when Be_flg bit 3 is set. Returns 1, with Be_flg 0x10 set,
     when a handler was called, whether or not it moved the work
+
+    declared as an INT function outside SCA.C: a character routine stores the
+    result without a byte mask
  */
+#ifdef SCA_C
 UCHAR Sca_ck_hit(VECTOR* pPos, USHORT R, UCHAR Attr);
+#else
+INT Sca_ck_hit(VECTOR* pPos, USHORT R, UCHAR Attr);
+#endif
 
 /*
     does the collision pass for a room object over the entries of its floor in
@@ -120,8 +127,15 @@ INT Sca_get_floor_type(VECTOR* pPos, SHORT R, UCHAR Floor);
 /*
     returns 1 when an entry on the floor with the low Type byte Id holds the
     position grown by R, and stores the entry and its direction in G.pEm
+
+    declared without a parameter list outside SCA.C: a character routine passes
+    its radius unconverted
  */
+#ifdef SCA_C
 INT Sca_ck_type(VECTOR* pPos, SHORT R, UCHAR Floor, USHORT Id);
+#else
+INT Sca_ck_type();
+#endif
 
 /*
     does what Sca_get_floor_type does, but returns the Shape and Attr bytes of

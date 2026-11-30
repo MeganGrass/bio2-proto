@@ -221,8 +221,13 @@ ULONG Fade_status(ULONG No);
     sets up a fade. A0 holds the fade number (low byte) and semi-transparency
     rate (high byte); the FADE_MASK_* bits of Mask select the colours; Pri is
     the ordering table slot.
+    declared without a parameter list in TITLE, which passes Add as 0xFC00
  */
+#ifdef _TITLE_C_
+VOID Fade_set();
+#else
 VOID Fade_set(USHORT A0, SHORT Add, ULONG Mask, ULONG Pri);
+#endif      // _TITLE_C_
 
 /*
     steps the fades that are on and queues their tiles, fade 3 in Ot2 and the

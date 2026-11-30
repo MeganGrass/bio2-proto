@@ -36,9 +36,11 @@ OUT			=OBJ\PSX
 EXE_NAME	=PSX.EXE
 ## first address after the main image: the overlays load here
 OVL_ADDR	=80100000
-## overlay units that no group of makefile.link includes yet. tools\gen_linkscript.exe requires every other source to
-## be included by makefile.link.
-OVL_NAMES	=EM10 EM40
+## Each overlay is one unit, Bio2\prog\NAME.C: a stage's unit #includes the sources of its enemies, and TITLE.C
+## #includes SELECT.C; an #included source has no compile line of its own. OVL_NAMES lists the enemy sources that no
+## stage includes yet: they are compiled and linked by nothing. tools\gen_linkscript.exe requires every other source
+## to be included by makefile.link or #included by a source that is.
+OVL_NAMES	=
 
 ## Commandline ##
 CCOPT		=-c
@@ -87,8 +89,6 @@ build:
 	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) Bio2\prog\DEBUG.C -o$(OUT)\DEBUG.OBJ
 	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) Bio2\prog\DIEDEMO.C -o$(OUT)\DIEDEMO.OBJ
 	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) Bio2\prog\DOOR.C -o$(OUT)\DOOR.OBJ
-	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) Bio2\prog\EM10.C -o$(OUT)\EM10.OBJ
-	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) Bio2\prog\EM40.C -o$(OUT)\EM40.OBJ
 	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) Bio2\prog\EM_SET.C -o$(OUT)\EM_SET.OBJ
 	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) Bio2\prog\EM_SUB.C -o$(OUT)\EM_SUB.OBJ
 	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) Bio2\prog\EM_SUB2.C -o$(OUT)\EM_SUB2.OBJ
@@ -141,7 +141,17 @@ build:
 	tools\bssfill.exe gen Bio2\config\bssfill.txt $(OUT)\fill
 	aspsx -q -G0 $(OUT)\fill\HOLDA.s -o$(OUT)\fill\HOLDA.OBJ
 	aspsx -q -G0 $(OUT)\fill\HOLDZ.s -o$(OUT)\fill\HOLDZ.OBJ
-## The overlay programs, still placeholders
+## The ID words: every overlay file starts with its ID. tools\gen_overlay_id.exe writes one NAME_id.s per overlay;
+## the object is named NAMEID.OBJ, because the linker takes 8.3 names only
+	tools\gen_overlay_id.exe $(OUT)
+	aspsx -q -G0 $(OUT)\TITLE_id.s -o$(OUT)\TITLEID.OBJ
+	aspsx -q -G0 $(OUT)\STAGE1_id.s -o$(OUT)\STAGE1ID.OBJ
+	aspsx -q -G0 $(OUT)\STAGE2_id.s -o$(OUT)\STAGE2ID.OBJ
+	aspsx -q -G0 $(OUT)\STAGE3_id.s -o$(OUT)\STAGE3ID.OBJ
+	aspsx -q -G0 $(OUT)\STAGE4_id.s -o$(OUT)\STAGE4ID.OBJ
+	aspsx -q -G0 $(OUT)\STAGE5_id.s -o$(OUT)\STAGE5ID.OBJ
+	aspsx -q -G0 $(OUT)\STAGE6_id.s -o$(OUT)\STAGE6ID.OBJ
+## The overlays, one unit each
 	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) $(OVLOPT)TITLE Bio2\prog\TITLE.C -o$(OUT)\TITLE.OBJ
 	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) $(OVLOPT)STAGE1 Bio2\prog\STAGE1.C -o$(OUT)\STAGE1.OBJ
 	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) $(OVLOPT)STAGE2 Bio2\prog\STAGE2.C -o$(OUT)\STAGE2.OBJ

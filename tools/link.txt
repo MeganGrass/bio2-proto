@@ -11,8 +11,7 @@ tool's source, rebuild its .exe by hand with the Visual Studio C compiler,
 ). It needs no Python and nothing from the prototype.
 
 The file is not built from source alone. Some stretches of .bss have no source: they are held by stand-ins (see
-"Uninitialised globals" below). makefile.link also gives a few addresses with equ lines: the entry functions of
-the seven overlay tasks. No initialised byte comes from anywhere but source and the SDK.
+"Uninitialised globals" below). No initialised byte comes from anywhere but source and the SDK.
 
 A built PSX.EXE is not the prototype's file bit for bit: it carries the date and time of its own build (see "The
 serial string" below). That is the only difference by design, and the only exception to the matching rules.
@@ -34,20 +33,24 @@ Steps of the build
 1. Delete the last run's outputs and objects. Stops the build if PSX.EXE cannot be deleted.
 2. gen_serial.exe rewrites Bio2\def\SERIAL.H with the date and time of this build, before anything is compiled. Stops
    the build if the file cannot be written.
-3. Compile every unit, and assemble ASM.S and SBSS.S, into OBJ\PSX (all of them, every run).
-   ccps.exe, lf2crlf.exe, ASPSX.
+3. Compile every main unit (and the enemy sources of OVL_NAMES), and assemble ASM.S and SBSS.S, into OBJ\PSX (all
+   of them, every run). ccps.exe, lf2crlf.exe, ASPSX.
 4. Make the two stand-in objects, HOLDA.OBJ and HOLDZ.OBJ, in OBJ\PSX\fill. bssfill.exe gen, ASPSX.
-5. gen_linkscript.exe resolves makefile.link into OBJ\PSX\PSX.LNK. Stops the build if a source is not included
-   (the overlay units that OVL_NAMES in the makefile lists apart), if an included game object has no source or is one
-   of those units', if a file is listed twice, is missing, lies outside @OUT@, tools\custom-sdk and @PSYQ_3_5@, or
-   has no 8.3 name below its directory, or if a group's file(...) is not @OUT@\NAME.BIN or two groups write one file.
-6. doslink.exe links under DOSBox. Stops the build if DOSBox or the linker is missing, if DOSBox does not end within
-   5 minutes, if the linker's log does not report completion without errors, or if PSX.CPE, .MAP, .SYM or an
-   overlay's .BIN was not written.
-7. bssfill.exe check stops the build if a global or stand-in of bssfill.txt is not at its address in the linker's
+5. gen_overlay_id.exe writes one NAME_id.s per overlay, and ASPSX assembles each into NAMEID.OBJ; then the seven
+   overlay units are compiled.
+6. gen_linkscript.exe resolves makefile.link into OBJ\PSX\PSX.LNK. Stops the build if a source is not reached (see
+   "Overlays"), if an included game object has no source (the overlays' ID objects apart), if an overlay group does
+   not begin with its ID object or lacks its unit, if a file is listed twice, is missing, lies outside @OUT@,
+   tools\custom-sdk and @PSYQ_3_5@, or has no 8.3 name below its directory, or if a group's file(...) is not
+   @OUT@\NAME.BIN or two groups write one file.
+7. doslink.exe links under DOSBox, with PSYLINK's options /c /m /n 1024 (/n raises the limit on the number of
+   modules, which the default is too low for). Stops the build if DOSBox or the linker is missing, if DOSBox does
+   not end within 5 minutes, if the linker's log does not report completion without errors, or if PSX.CPE, .MAP,
+   .SYM or an overlay's .BIN was not written.
+8. bssfill.exe check stops the build if a global or stand-in of bssfill.txt is not at its address in the linker's
    map, if .bss does not end where the table says, or if a game object declares, defines or refers to a stand-in's
    name.
-8. cpe2exe.exe writes the PS-X EXE header.
+9. cpe2exe.exe writes the PS-X EXE header.
 
 Nothing is patched after the link, and makefile.link is never rewritten: gen_linkscript.exe writes the resolved
 script into the output directory.
@@ -76,7 +79,7 @@ two PSX.EXE files that differ in the bytes of that date and time and in nothing 
 file: they differ from it in some of the 20 bytes at file offset 0x606F7 - 0x6070A. Everything else must equal the
 prototype's, "CAPCOM-", "-CAPCOM", the zero that ends the string and its place included. No overlay .BIN includes
 SERIAL.H, so the .BIN files do not change from build to build. This is the only exception to the matching rules; it
-does not make unsourced .bss, the equ addresses or the placeholder overlays any less unfinished.
+does not make unsourced .bss any less unfinished.
 
 Uninitialised globals
 ---------------------
@@ -86,7 +89,7 @@ the unit's header). Such a global is a "common": PSY-Q 3.5's PSYLINK 2.37 alloca
 the SDK's, after all .bss, and places them by the name's hash bucket, (the sum of its characters + its length)
 mod 512, in ascending order, each on a 4-byte boundary, with the declared size. So the NAME of a global fixes its
 place, and a global that is renamed, added, removed or resized (past the next 4-byte step) moves the ones after
-it. Bio2\config\bssfill.txt lists the address of every one; step 7 checks them.
+it. Bio2\config\bssfill.txt lists the address of every one; step 8 checks them.
 
 Globals of one bucket:
 
@@ -158,15 +161,36 @@ expression of another symbol.
 Overlays
 --------
 
-As in bio2-ds, each overlay is a group of makefile.link: obj($80100000), the address it is loaded at, and
-file("@OUT@\NAME.BIN"), the file it is written to. Its objects are compiled with -Wa,sNAME, which names their
-sections NAME.rdata, NAME.text ..., and the group places those under its name. gen_linkscript.exe turns the
-file name into C:\NAME.BIN, so the linker writes it into OBJ\PSX.
+Each overlay is a group of makefile.link: obj($80100000), the address it is loaded at, and file("@OUT@\NAME.BIN"),
+the file it is written to. TITLE.BIN and STAGE1.BIN - STAGE6.BIN are the seven overlays. gen_linkscript.exe turns
+the file name into C:\NAME.BIN, so the linker writes it into OBJ\PSX.
 
-The seven programs are placeholders. Their own entry functions are named Title_task_stub, Stage1_task_stub ...,
-because the real names (Title_task ...) must have the prototype's addresses, which the main executable's load
-table holds and the equ lines give. The overlay units EM10 and EM40 are compiled and belong to no group yet.
+Every overlay file starts with its ID word (TITLE 0x0E, STAGE1 - STAGE6 0x0F - 0x14). gen_overlay_id.exe writes one
+NAME_id.s per overlay, which puts that word in the section .id_NAME; the group places that section first and
+includes its object first. The object is named NAMEID.OBJ, because the linker runs under DOSBox and takes 8.3 names
+only.
 
-All groups are one link, so a name defined by two of them, or by one of them and the main executable, is an
-error, a library member that an overlay refers to is linked into the main executable, and an uninitialised global
-of an overlay object would be allocated in the main executable's .bss.
+Each overlay is one unit, Bio2\prog\NAME.C, compiled with -Wa,sNAME, which names its sections NAME.rdata, NAME.text
+..., which the group places under its name. TITLE.C, the title menu with the entry function, #includes SELECT.C, the
+player select screen, ahead of its own data and code: the two build as one single object. A stage's unit #includes
+the sources of the enemies it holds, in the order of their code: the stage and those sources build as one single
+object. Each enemy source has one file
+(Bio2\prog\EMxx.C and EMxx.H) that every stage with that enemy includes, and it also compiles on its own. A source
+that is #included has no compile line of its own. An enemy source that no stage includes yet is listed in OVL_NAMES
+in the makefile and has a compile line; it is linked by nothing. gen_linkscript.exe requires every source to be
+reached by an include line of makefile.link, by an #include of a reached source, or by OVL_NAMES, and refuses an
+#include of a .C inside a conditional or by a source that is no part of an overlay.
+
+Overlay code and data are static; the only global name of an overlay unit is its entry function (Title_task,
+Stage1_task ... Stage6_task), which the main executable's load table (MONITOR.C) refers to. Overlay code declares no
+uninitialised globals other than static ones. All groups are one link, which is why:
+
+- a name defined by two groups, or by a group and the main executable, is an error;
+- a reference from one overlay to a global name that only another overlay defines would link to that overlay's
+  address without an error;
+- an uninitialised global (common) that only overlay objects declare goes into that overlay's own .bss, and one
+  that two overlays, or an overlay and the main executable, declare is a single allocation in one of their files;
+- an SDK library member that an overlay refers to is linked into the main executable.
+
+All seven overlays define their entry functions at the original's addresses (makefile.link has no equ line), and
+the seven files are the original's as the linker writes them.

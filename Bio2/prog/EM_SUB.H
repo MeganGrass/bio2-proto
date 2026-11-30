@@ -19,8 +19,12 @@
 // floor shadow work: the Kage member of the player and enemy works
 struct tagKAGE_WORK
 {
-    USHORT unk00;               // unknown; player routines store 0 in it
-    UCHAR unk02[6];             // unknown
+    // unknown. The player's routines store 0 in it; during climbs em10 stores 1140 and em20 0xC1C,
+    // and both store 0 afterwards
+    USHORT unk00;
+    UCHAR unk02[2];             // unknown
+    SHORT unk04;                // unknown; em27 stores a half size here that MulKage does not read
+    SHORT unk06;                // unknown; em27 stores unk04 + 100 here
     SHORT Off_x;                // offset of the shadow from the work, x
     SHORT Off_z;                // offset of the shadow from the work, z
     SHORT Half_x;               // half size, x
@@ -88,9 +92,9 @@ struct tagENEMY_WORK
     UCHAR unk092;               // cleared when the work is set up
     // flags. DAMAGE_FLG_BUSY is set while the work reacts to a hit and during climbs and drops;
     // while it is set a hit gives no new damage or reaction. For enemies, Weapon_at_ck and Blast_ck
-    // set bit 1 on a hit while busy, skip one with bits 0 and 1 both set and set
-    // DAMAGE_FLG_BEHIND. Weapon_at_ck also sets bit 6 for weapon 7, and for weapon 8 within 3000;
-    // when such a hit damages an Id below 0x20, it sets Life to -1
+    // set DAMAGE_FLG_REHIT on a hit while busy, skip one with BUSY and REHIT both set and set
+    // DAMAGE_FLG_BEHIND. Weapon_at_ck also sets DAMAGE_FLG_HEAVY for weapon 7, and for weapon 8
+    // within 3000; when such a hit damages an Id below 0x20, it sets Life to -1
     UCHAR Damage_flg;
     UCHAR Move_no;              // motion number
     UCHAR Move_cnt;             // motion frame counter
@@ -148,6 +152,13 @@ struct tagENEMY_WORK
     UCHAR unk1F1[3];            // unknown
 };
 
+// the colour and code word of a shadow quad, and the colour a shadow turns into as a pool of blood
+#define KAGE_RGB(prim)      (*(ULONG*)&(prim).r0)
+#define KAGE_BLOOD_RGB      0x00FFFF38
+
+// nonzero when lo <= v <= hi
+#define IN_RANGE(v, lo, hi)    ((UINT)((v) - (lo)) <= (hi) - (lo))
+
 // Neck_flg bits
 #define NECK_FLG_DISABLE         (1UL << 0)  // the neck is not turned
 #define NECK_FLG_LOCK_BODY_YAW   (1UL << 1)  // the yaw follows the body, not the target
@@ -164,6 +175,8 @@ struct tagENEMY_WORK
 
 // Damage_flg bits
 #define DAMAGE_FLG_BUSY     (1UL << 0)  // a further hit gives no new damage or reaction
+#define DAMAGE_FLG_REHIT    (1UL << 1)  // hit again while busy
+#define DAMAGE_FLG_HEAVY    (1UL << 6)  // hit by weapon 7, or by weapon 8 within 3000
 #define DAMAGE_FLG_BEHIND   (1UL << 7)  // hit from behind
 
 // Sce_flg bits of the scripted routines
@@ -207,8 +220,13 @@ LONG Goto00_len_ck(SHORT Len, INT Add_dir, VECTOR* pPos);
 /*
     turns G.pEm toward pPos by at most Add_dir; a negative Add_dir turns away
     from it
+    declared without a parameter list outside EM_SUB.C, as Direction_ck
  */
+#ifdef EM_SUB_C
 VOID Goto00(VECTOR* pPos, SHORT Add_dir);
+#else
+VOID Goto00();
+#endif
 
 /*
     returns the turn needed to face pPos: 0 when it is within Turn of the
@@ -267,8 +285,13 @@ INT Rnd(VOID);
 
 /*
     sets up a shadow work: both primitives, offset and half size
+    declared without a parameter list outside EM_SUB.C, as Direction_ck
  */
+#ifdef EM_SUB_C
 VOID Kage_work_set(SHORT Off_x, SHORT Off_z, SHORT Half_x, SHORT Half_z, KAGE_WORK* pK, ULONG Color);
+#else
+VOID Kage_work_set();
+#endif
 
 /*
     places the shadow quad under G.pEm at height Ground and, when G.pEm is in
@@ -298,8 +321,14 @@ VOID Rot_neck_em(VOID);
 /*
     returns how many of the first G.Enemy_num enemy slots have this Id and a
     Life that is not negative; Be_flg is not tested
+    declared as an INT function without a parameter list outside EM_SUB.C: those
+    callers use the result unmasked
  */
+#ifdef EM_SUB_C
 UCHAR Em_id_count(UCHAR Id);
+#else
+INT Em_id_count();
+#endif
 
 /*
     returns the index of the first enemy slot in use. No value is returned when

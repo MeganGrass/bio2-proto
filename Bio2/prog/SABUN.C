@@ -8,6 +8,7 @@
  *  D:\Bio2\prog\SABUN.C
  */
 
+#define SABUN_C
 #include "DEF\TYPES.H"
 #include "MAIN.H"
 #include "EM_SUB.H"

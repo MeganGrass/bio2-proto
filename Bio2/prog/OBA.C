@@ -8,6 +8,7 @@
  *  D:\Bio2\prog\OBA.C
  */
 
+#define OBA_C
 #include "DEF\TYPES.H"
 #include <LIBGTE.H>
 #include "MAIN.H"

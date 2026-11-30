@@ -8,6 +8,7 @@
  *  D:\Bio2\prog\EM40.C
  */
 
+#define _EM40_C_
 #include "DEF\TYPES.H"
 #include "MAIN.H"
 #include "EM_SUB.H"
@@ -19,12 +20,96 @@
 #include "SCA.H"
 #include "PL_WEP.H"
 #include "SPL_AUTO.H"
+#include "SPL_SCE.H"
 #include "EM40.H"
 #include "DEF\FLAG.H"
 
-VOID Em40(VOID)
+static AT_SIZE Em40_at = { 0, -1530, 0, 450, 1530, 450 };    // hit size of the character
+static AT_SIZE* Em40_at_size = &Em40_at;                     // the hit size given to pAt_size
+
+// routines by Routine_0
+static CODE_PTR Em40_routine_0[5] =
 {
-    VECTOR dest;                    // destination from Goal_x / Goal_z
+    &Em40_Init,      // 0 //
+    &Em40_Move,      // 1 //
+    &Em40_Damage,    // 2 //
+    &Em40_Die,       // 3 //
+    &Spl_Scenario    // 4 //
+};
+
+// move types by Sc_id & 0xF. Em40_Move also sets Sc_id to 1, which reads past this table
+static CODE_PTR Em40_move_tbl[1] = { &Em40_Move_type00 };
+
+// Em40_Move_type00: branch routines by Routine_1
+static CODE_PTR Em40_br_tbl00[8] =
+{
+    &Spl_auto_mv00_br,    // 0 //
+    &Spl_auto_mv01_br,    // 1 //
+    &Spl_auto_mv02_br,    // 2 //
+    &Spl_auto_mv03_br,    // 3 //
+    &Spl_auto_mv04_br,    // 4 //
+    &Spl_auto_mv05_br,    // 5 //
+    &Spl_auto_mv06_br,    // 6 //
+    &Spl_auto_mv07_br     // 7 //
+};
+
+// Em40_Move_type00: move routines by Routine_1
+static CODE_PTR Em40_mv_tbl00[8] =
+{
+    &Spl_auto_mv00,    // 0 //
+    &Spl_auto_mv01,    // 1 //
+    &Spl_auto_mv02,    // 2 //
+    &Spl_auto_mv03,    // 3 //
+    &Spl_auto_mv04,    // 4 //
+    &Spl_auto_mv05,    // 5 //
+    &Spl_auto_mv06,    // 6 //
+    &Spl_auto_mv07     // 7 //
+};
+
+// Em40_Move_type01: branch routines by Routine_1
+static CODE_PTR Em40_br_tbl01[8] =
+{
+    &Spl_auto_mv00_br_1,    // 0 //
+    &Spl_auto_mv01_br,      // 1 //
+    &Spl_auto_mv02_br,      // 2 //
+    &Spl_auto_mv03_br,      // 3 //
+    &Spl_auto_mv04_br_1,    // 4 //
+    &Spl_auto_mv05_br,      // 5 //
+    &Spl_auto_mv06_br,      // 6 //
+    &Spl_auto_mv07_br       // 7 //
+};
+
+// Em40_Move_type01: move routines by Routine_1
+static CODE_PTR Em40_mv_tbl01[8] =
+{
+    &Spl_auto_mv00,      // 0 //
+    &Spl_auto_mv01,      // 1 //
+    &Spl_auto_mv02,      // 2 //
+    &Spl_auto_mv03,      // 3 //
+    &Spl_auto_mv04_1,    // 4 //
+    &Spl_auto_mv05,      // 5 //
+    &Spl_auto_mv06,      // 6 //
+    &Spl_auto_mv07       // 7 //
+};
+
+// scripted routines, by Routine_2 in Em40_Damage and Em40_Die, by Routine_1 in Em40_Scenario
+static CODE_PTR Em40_sce_tbl[10] =
+{
+    &Spl_sce00,    // 0 //
+    &Spl_sce01,    // 1 //
+    &Spl_sce02,    // 2 //
+    &Spl_sce03,    // 3 //
+    &Spl_sce04,    // 4 //
+    &Spl_sce05,    // 5 //
+    &Spl_sce06,    // 6 //
+    &Spl_sce07,    // 7 //
+    &Spl_sce08,    // 8 //
+    &Spl_sce09     // 9 //
+};
+
+static VOID Em40(VOID)
+{
+    VECTOR dest;    // route destination, from Goal_x and Goal_z
 
     if (!(G.Stop_flg & STOP_ENEMY_MOVE))
     {
@@ -35,7 +120,7 @@ VOID Em40(VOID)
             dest.vz = SPL_FREE(G.pEm)->Goal_z;
             dest.vy = 0;
             Root_ck(&dest, 0, 0);
-            Em40_rtn0_tbl[G.pEm->Routine_0]();
+            Em40_routine_0[G.pEm->Routine_0]();
             Oba_set_ofs(G.pEm);
             Oba_ck_hit((ENEMY_WORK*)&G.Player, G.pEm);
             Oba_ck_em();
@@ -47,9 +132,9 @@ VOID Em40(VOID)
     MulKage(&G.pEm->Kage, G.pEm->Ground);
 }
 
-VOID Em40_init(VOID)
+static VOID Em40_Init(VOID)
 {
-    PARTS_W* parts;                // the character's body parts
+    PARTS_W* parts;    // the character's body parts
 
     G.pEm->Routine_0 = 1;
     G.pEm->Be_flg |= 0x40000000;
@@ -79,9 +164,9 @@ VOID Em40_init(VOID)
     }
 }
 
-VOID Em40_near_ck(VOID)
+static VOID Em40_Move(VOID)
 {
-    SHORT dir;                      // direction found by the enemy search
+    SHORT dir;    // direction found by the enemy search
 
     if (Spl_near_em_ck(15000, &dir, 1500, 0))
     {
@@ -93,34 +178,34 @@ VOID Em40_near_ck(VOID)
         SPL_DIST(G.pEm) = Spl_soba_pos_set(1500, dir, dir);
         G.pEm->Sc_id = 0;
     }
-    Em40_think_tbl[G.pEm->Sc_id & 0xF]();
+    Em40_move_tbl[G.pEm->Sc_id & 0xF]();
 }
 
-VOID Em40_r1(VOID)
+static VOID Em40_Move_type00(VOID)
 {
-    Em40_br_tbl[G.pEm->Routine_1]();
-    Em40_mv_tbl[G.pEm->Routine_1]();
+    Em40_br_tbl00[G.pEm->Routine_1]();
+    Em40_mv_tbl00[G.pEm->Routine_1]();
 }
 
-VOID Em40_r1b(VOID)
+static VOID Em40_Move_type01(VOID)
 {
-    Em40_br2_tbl[G.pEm->Routine_1]();
-    Em40_mv2_tbl[G.pEm->Routine_1]();
+    Em40_br_tbl01[G.pEm->Routine_1]();
+    Em40_mv_tbl01[G.pEm->Routine_1]();
 }
 
-VOID Em40_r2(VOID)
+static VOID Em40_Damage(VOID)
 {
-    Em40_step_tbl[G.pEm->Routine_2]();
+    Em40_sce_tbl[G.pEm->Routine_2]();
 }
 
-VOID Em40_r2b(VOID)
+static VOID Em40_Die(VOID)
 {
-    Em40_step_tbl[G.pEm->Routine_2]();
+    Em40_sce_tbl[G.pEm->Routine_2]();
 }
 
-VOID Em40_sce(VOID)
+static VOID Em40_Scenario(VOID)
 {
-    Em40_step_tbl[G.pEm->Routine_1]();
+    Em40_sce_tbl[G.pEm->Routine_1]();
     if (G.pEm->Sce_flg & 1)
     {
         Foot_set_pl(0, 0);

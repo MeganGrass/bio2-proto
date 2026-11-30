@@ -16,13 +16,12 @@
 // prototypes
 
 /*
-    entry function of the stage 5 overlay, run as a task from Ld_task_tbl
+    entry function of the stage 5 overlay, run as a task from Ld_task_tbl:
+    stores the routines of the stage's characters in Em_move_tbl, G.pPldamage_Em
+    and G.pPldie_Em, points pBs_size and G.pBs_check_sum at the stage's
+    background tables and ends the task. The death
+    routine it stores for id 0x30 is that id's damage routine
  */
 VOID Stage5_task(VOID);
-
-/*
-    stand in for Stage5_task in the placeholder program of the stage 5 overlay; does nothing
- */
-VOID Stage5_task_stub(VOID);
 
 #endif      // STAGE5_H

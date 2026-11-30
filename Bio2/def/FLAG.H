@@ -60,7 +60,7 @@
 #define STOP_PAD_LOCK               (1UL << 24)  // Pad_set keeps only KEY_PREV/NEXT/CONFIRM/CANCEL; no menu screen is opened
 #define STOP_SCE_SCHEDULER          (1UL << 25)  // Sce_scheduler does nothing
 #define STOP_ESP_FX                 (1UL << 28)  // Esp_move does nothing
-#define STOP_ENEMY_MOVE             (1UL << 29)  // Em40 only draws the shadow
+#define STOP_ENEMY_MOVE             (1UL << 29)  // the characters do not run; their shadows are still drawn
 #define STOP_PLAYER_MOVE            (1UL << 31)  // Player_move runs only the shadow
 
 // G.Room_player_flg

@@ -521,7 +521,7 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
         pHit->Damage_flg &= DAMAGE_FLG_BUSY;
         if ((Wep == 8 && Blast_range < 3000) || Wep == 7)
         {
-            pHit->Damage_flg |= 0x40;
+            pHit->Damage_flg |= DAMAGE_FLG_HEAVY;
         }
         if (Wep == 1)
         {
@@ -533,7 +533,7 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
         }
         if (pHit->Damage_flg & DAMAGE_FLG_BUSY)
         {
-            pHit->Damage_flg |= 2;
+            pHit->Damage_flg |= DAMAGE_FLG_REHIT;
             Weapon_at_ck(Wep, pPos);
             return 1;
         }
@@ -555,7 +555,7 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
         }
         pHit->Life -= pDmg[Wep].Num;
         pHit->Damage_flg |= DAMAGE_FLG_BUSY;
-        if (pHit->Damage_flg & 0x40)
+        if (pHit->Damage_flg & DAMAGE_FLG_HEAVY)
         {
             if (pHit->Id < 0x20)
             {
@@ -892,7 +892,7 @@ UCHAR Blast_ck(USHORT r, VECTOR* pos, UCHAR kind)
 
         if (em->Damage_flg & DAMAGE_FLG_BUSY)
         {
-            em->Damage_flg |= 2;
+            em->Damage_flg |= DAMAGE_FLG_REHIT;
             hit++;
         }
         else

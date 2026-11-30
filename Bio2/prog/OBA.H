@@ -30,6 +30,7 @@ struct tagAT_POS
     SHORT x;                // AT_SIZE.Ofs_x and Ofs_z turned by the work's facing, x
     SHORT y;                // AT_SIZE.Ofs_y
     SHORT z;                // the turned offset, z
+    SHORT unk06[3];         // not read; cleared along with an enemy's offset
 };
 
 // globals
@@ -50,8 +51,15 @@ extern AT_SIZE Oba_unused_at_size;  // unused
 
     nothing is tested when either has Be_flg bit 1, both have bit 12, or pEm2
     has bit 2
+
+    declared as an INT function outside OBA.C: those callers use the result
+    without a byte mask
  */
+#ifdef OBA_C
 UCHAR Oba_ck_hit(ENEMY_WORK* pEm1, ENEMY_WORK* pEm2);
+#else
+INT Oba_ck_hit(ENEMY_WORK* pEm1, ENEMY_WORK* pEm2);
+#endif
 
 /*
     turns the work's hit offset by its facing and clears its At_hit_flg

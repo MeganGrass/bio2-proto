@@ -128,6 +128,10 @@ struct tagPLAYER_WORK
     UCHAR unk1D4[4];            // unknown
 };
 
+// Routine_0 (low byte) and Routine_1 read as one halfword
+#define PL_STATE_RUN        0x0201      // Pl_move, running (pl_mv02)
+#define PL_STATE_WEAPON     0x0701      // Pl_move, in the weapon routine (pl_mv05)
+
 // G.Player.Status_flg bits. Weapon_at_ck ORs the whole halfword into bits 16-31 of the player's
 // Be_flg, which puts the aim bits at Be_flg bits 29-31
 #define PL_STAT_POISON      (1 << 1)    // poisoned: periodic damage; some healing items clear it

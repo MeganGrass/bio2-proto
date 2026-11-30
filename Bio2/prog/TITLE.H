@@ -13,16 +13,78 @@
 
 #include "DEF\TYPES.H"
 
+// state of the title menu
+struct tagTITLE_STATE
+{
+    UCHAR R_no_0;       // routine number of the title task
+    UCHAR R_no_1;       // routine number of Title_main
+    UCHAR unk2;         // cleared by Title_init
+    UCHAR unk3;         // cleared by Title_init
+    UCHAR unk4;         // cleared by Title_init
+    UCHAR Pl_cursor;    // cursor of Title_main_pl_sel
+    UCHAR Cursor;       // cursor of Title_main_select
+    UCHAR unk7;         // cleared by Title_init
+};
+
 // prototypes
 
 /*
-    entry function of the title overlay, run as a task from Ld_task_tbl
+    entry function of the title overlay, run as a task from Ld_task_tbl: clears
+    Title_state.R_no_0, then runs the routine it selects once a frame
  */
 VOID Title_task(VOID);
 
+#ifdef _TITLE_C_
+
 /*
-    stand in for Title_task in the placeholder program of the title overlay; does nothing
+    requests movie 0 and goes to the next routine
  */
-VOID Title_task_stub(VOID);
+static VOID Title_movie(VOID);
+
+/*
+    loads the title picture, starts its fade in and clears the menu state
+ */
+static VOID Title_init(VOID);
+
+/*
+    runs the Title_state.R_no_1 routine of the menu
+ */
+static VOID Title_main(VOID);
+
+/*
+    chains to Game_loop with a cleared background
+ */
+static VOID Title_main_game(VOID);
+
+/*
+    waits for a decision button
+ */
+static VOID Title_main_wait(VOID);
+
+/*
+    menu of NEW GAME, LOAD DATA and CONFIG: after a choice and a fade out, goes
+    to the chosen routine; NEW GAME chains to the player select screen
+ */
+static VOID Title_main_select(VOID);
+
+/*
+    text menu of LEON and ELZA: sets the player and SYS_NEW_GAME, goes to the
+    next routine and fades out. Its slot of Title_main_tbl is that of NEW GAME,
+    whose Task_chain does not return
+ */
+static VOID Title_main_pl_sel(VOID);
+
+/*
+    runs the card screen to load a game: when it is left without loading,
+    returns to Title_init, else goes on to the next routine
+ */
+static VOID Title_main_load(VOID);
+
+/*
+    starts the option screen as task 1 and returns to Title_init
+ */
+static VOID Title_main_option(VOID);
+
+#endif      // _TITLE_C_
 
 #endif      // TITLE_H

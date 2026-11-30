@@ -178,8 +178,15 @@ VOID Spl_dm04(VOID);
     takes the two points ll away from the player at the angles dir and dir2 from
     the player's heading, stores the one nearer to G.pEm in Goal_x / Goal_z of
     SPL_FREE(G.pEm) and returns its distance
+    declared without a parameter list outside SPL_AUTO.C: its callers, the
+    characters' overlay sources, pass their arguments unconverted, and one
+    passes no dir2
  */
+#ifdef SPL_AUTO_C
 ULONG Spl_soba_pos_set(SHORT ll, SHORT dir, SHORT dir2);
+#else
+ULONG Spl_soba_pos_set();
+#endif
 
 /*
     prints the routine numbers and Sc_id of G.pEm

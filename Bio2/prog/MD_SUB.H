@@ -64,13 +64,20 @@ struct tagITEM_AOT_DATA
     UCHAR Om_no;            // Ob_model[] slot
 };
 
+// CD sector offset and size of a file inside an archive
+struct tagDATA_POS
+{
+    ULONG Offset;           // CD sector offset
+    ULONG Size;             // file size in bytes
+};
+
 // globals
 extern CODE_PTR Mess_func_tbl[];    // message end routines, called by MOJIDISP
-extern ULONG Emd_pos_tbl0[][2];     // enemy model files of one character, {offset sector, size} by
-                                    // enemy Id - 0x10
-extern UCHAR Emd_sum_tbl0[];        // check bytes of those files
-extern ULONG Emd_pos_tbl1[][2];     // the same for the other character
-extern UCHAR Emd_sum_tbl1[];        // check bytes of those files
+// enemy archive tables (DEF\CD_EMD.H)
+extern DATA_POS cdemd0_pos[64];     // CDEMD0.EMS file index, by enemy Id - 0x10
+extern UCHAR cdemd0_sum[64];        // CDEMD0.EMS checksum table
+extern DATA_POS cdemd1_pos[64];     // CDEMD1.EMS file index, by enemy Id - 0x10
+extern UCHAR cdemd1_sum[64];        // CDEMD1.EMS checksum table
 extern UCHAR Md_unused_data0[];     // unused
 extern CHAR Emd_name[];             // enemy model path, unused
 extern CHAR Emd_pl_name[];          // player's enemy model path, unused
@@ -215,13 +222,13 @@ VOID Model_color_plus(MD_WORK* pMw, ULONG Pluscolor_1, ULONG Pluscolor_2);
     moves G.pEm in x and z by the distance Spd_x along its direction turned by
     Dir
 
-    declared without a parameter list for SCE_AT, which passes a LONG direction
-    unconverted
+    declared without a parameter list outside MD_SUB.C: those callers pass their
+    arguments unconverted (SCE_AT a LONG direction, EM20 an INT expression)
  */
-#ifdef SCE_AT_C
-VOID Add_speedXZ();
-#else
+#ifdef MD_SUB_C
 VOID Add_speedXZ(SHORT Dir);
+#else
+VOID Add_speedXZ();
 #endif
 
 /*

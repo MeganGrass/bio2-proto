@@ -78,13 +78,20 @@
 // MOVIE
 #define MOVIE_BG_BUF          ((UCHAR*)0x801AFC64)             // pictures drawn over a movie
 
-// PLAYER
-#define PLD_ADDR              0x801BD814                       // the player file is read here
-#define PLD_WORK_ADDR         0x801DF100                       // packets of the player model's parts
+// PLAYER, SELECT: the player files and the packets of their models
+#define pPL00                 0x801BD814                       // the player file is read here
+#define PL00_WORK             0x801DF100                       // packets of the player model's parts
+#define pPL01                 ((UCHAR*)0x80120000)             // the second player's file is read here
+#define PL01_WORK             ((UCHAR*)0x801384EC)             // packets of the second player's parts
 
 // PL_WEP: weapon hand model
 #define PL_WEP_PACKET_TOP     ((ULONG*)0x801D5D00)             // packets of the weapon hand model
 #define PL_WEP_LOAD_TOP       ((UCHAR*)0x801D7700)             // the weapon hand file is read here
+
+// TITLE: player select screen and load menu
+#define SELECT_WORK_ADDR      ((SELECT_WORK*)0x80190000)       // the player select screen's work
+#define SELECT_WEP1_LOAD_ADDR ((UCHAR*)0x801460EC)             // its weapon hand file is read here
+#define TITLE_CARD_BUF        ((UCHAR*)0x80180000)             // save buffer given to Card_access
 
 // SND: sound header and sequence buffers
 #define Bgm_sub_vh_buf        ((UCHAR*)0x801EED00)             // sub BGM VH and sequences

@@ -66,7 +66,67 @@
     <ClCompile Include="Bio2\prog\EM10.C">
       <Filter>Bio2\prog</Filter>
     </ClCompile>
+    <ClCompile Include="Bio2\prog\EM10_S0.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM1A.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM20.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM21.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM22.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM23.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM24.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM25.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM26.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM27.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM29.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM2B.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM2D.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM30.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
     <ClCompile Include="Bio2\prog\EM40.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM42.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM45.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM47.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM49.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM4B.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
+    <ClCompile Include="Bio2\prog\EM4D.C">
       <Filter>Bio2\prog</Filter>
     </ClCompile>
     <ClCompile Include="Bio2\prog\EM_SET.C">
@@ -159,6 +219,9 @@
     <ClCompile Include="Bio2\prog\SCE_AT.C">
       <Filter>Bio2\prog</Filter>
     </ClCompile>
+    <ClCompile Include="Bio2\prog\SELECT.C">
+      <Filter>Bio2\prog</Filter>
+    </ClCompile>
     <ClCompile Include="Bio2\prog\SND.C">
       <Filter>Bio2\prog</Filter>
     </ClCompile>
@@ -225,6 +288,9 @@
     <ClCompile Include="tools\gen_linkscript.c">
       <Filter>Tools\build</Filter>
     </ClCompile>
+    <ClCompile Include="tools\gen_overlay_id.c">
+      <Filter>Tools\build</Filter>
+    </ClCompile>
     <ClCompile Include="tools\gen_serial.c">
       <Filter>Tools\build</Filter>
     </ClCompile>
@@ -239,7 +305,13 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Bio2\def\CD_EMD.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
     <ClInclude Include="Bio2\def\CONTROLLER.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\EM_LIFE.H">
       <Filter>Bio2\def</Filter>
     </ClInclude>
     <ClInclude Include="Bio2\def\FILECODE.H">
@@ -258,9 +330,6 @@
       <Filter>Bio2\def</Filter>
     </ClInclude>
     <ClInclude Include="Bio2\def\MEM_OVL.H">
-      <Filter>Bio2\def</Filter>
-    </ClInclude>
-    <ClInclude Include="Bio2\def\OVERLAY.H">
       <Filter>Bio2\def</Filter>
     </ClInclude>
     <ClInclude Include="Bio2\def\SCENARIO.H">
@@ -299,7 +368,64 @@
     <ClInclude Include="Bio2\prog\EM10.H">
       <Filter>Bio2\prog</Filter>
     </ClInclude>
+    <ClInclude Include="Bio2\prog\EM1A.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM20.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM21.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM22.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM23.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM24.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM25.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM26.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM27.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM29.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM2B.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM2D.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM30.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
     <ClInclude Include="Bio2\prog\EM40.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM42.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM45.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM47.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM49.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM4B.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\EM4D.H">
       <Filter>Bio2\prog</Filter>
     </ClInclude>
     <ClInclude Include="Bio2\prog\EM_SET.H">
@@ -392,6 +518,9 @@
     <ClInclude Include="Bio2\prog\SCE_AT.H">
       <Filter>Bio2\prog</Filter>
     </ClInclude>
+    <ClInclude Include="Bio2\prog\SELECT.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
     <ClInclude Include="Bio2\prog\SLD.H">
       <Filter>Bio2\prog</Filter>
     </ClInclude>
@@ -402,6 +531,9 @@
       <Filter>Bio2\prog</Filter>
     </ClInclude>
     <ClInclude Include="Bio2\prog\SPL_SCE.H">
+      <Filter>Bio2\prog</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\prog\STAGE.H">
       <Filter>Bio2\prog</Filter>
     </ClInclude>
     <ClInclude Include="Bio2\prog\STAGE1.H">

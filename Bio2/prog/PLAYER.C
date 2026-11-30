@@ -368,7 +368,7 @@ VOID (*Pl_dm[6])(VOID) =
 
 VOID Player_set(VOID)
 {
-    UCHAR* pPld = (UCHAR*)PLD_ADDR; // the player file's load address
+    UCHAR* pPld = (UCHAR*)pPL00; // the player file's load address
     INT top;                        // offset of the file's offset table
     UCHAR clut;                     // G.Cclut, kept across the model set up
     UCHAR tpage;                    // G.Ctpage, kept the same way
@@ -390,7 +390,7 @@ VOID Player_set(VOID)
     G.Player.pTmd = pTmd + 3;
     G.Player.pTmd2 = pTmd + 10;
     PartsWork_set((ENEMY_WORK*)&G.Player, pPld + PLD_OFS(3));
-    PartsWork_link((ENEMY_WORK*)&G.Player, PLD_WORK_ADDR);
+    PartsWork_link((ENEMY_WORK*)&G.Player, PL00_WORK);
     G.Random = 0x1C3;
     pParts = G.Player.pSin_parts_ptr;
     gpPl_tmd_ptr = pParts[11].Model.pTmd;
@@ -421,7 +421,7 @@ VOID Player_set(VOID)
 
 VOID Pl_model_reset(VOID)
 {
-    UCHAR* pPld = (UCHAR*)PLD_ADDR; // the player file's load address
+    UCHAR* pPld = (UCHAR*)pPL00; // the player file's load address
     INT top;                        // offset of the file's offset table
     UCHAR clut;                     // G.Cclut, kept across the model set up
     UCHAR tpage;                    // G.Ctpage, kept the same way
@@ -444,7 +444,7 @@ VOID Pl_model_reset(VOID)
     // pPld moves on to the TIM data
     pPld += PLD_OFS(3);
     PartsWork_set((ENEMY_WORK*)&G.Player, pPld);
-    PartsWork_link((ENEMY_WORK*)&G.Player, PLD_WORK_ADDR);
+    PartsWork_link((ENEMY_WORK*)&G.Player, PL00_WORK);
     pParts = G.Player.pSin_parts_ptr;
     gpPl_tmd_ptr = pParts[11].Model.pTmd;
     gpPl_tmd2_ptr = pParts[11].Model.pTmd2;
@@ -2490,8 +2490,8 @@ VOID Pl_dead(VOID)
     case 0:
         pK = &G.Player.Kage;
         G.Player.unk09E = 120;
-        *(ULONG*)&G.Player.Kage.Prim[0].r0 = (*(ULONG*)&G.Player.Kage.Prim[0].r0 & 0xFF000000) | 0xFFFF38;
-        *(ULONG*)&G.Player.Kage.Prim[1].r0 = (*(ULONG*)&G.Player.Kage.Prim[1].r0 & 0xFF000000) | 0xFFFF38;
+        KAGE_RGB(G.Player.Kage.Prim[0]) = (KAGE_RGB(G.Player.Kage.Prim[0]) & 0xFF000000) | KAGE_BLOOD_RGB;
+        KAGE_RGB(G.Player.Kage.Prim[1]) = (KAGE_RGB(G.Player.Kage.Prim[1]) & 0xFF000000) | KAGE_BLOOD_RGB;
     case 1:
         pK->Half_x += 12;
         pK->Half_z += 12;

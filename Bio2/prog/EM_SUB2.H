@@ -54,8 +54,15 @@ INT Line_ck_ahead(VECTOR* pPos);
     Dest_x/Dest_z. Sight_ck_cnt holds the call counter (bits 0-4) and in bit 5
     is set when one of those checks did not see him
     returns 1 or 0 on the fourth call (seen or not), otherwise 2
+
+    declared as an INT function outside EM_SUB2.C: a character routine stores
+    the result without a byte mask
  */
+#ifdef EM_SUB2_C
 UCHAR Sight_ck_pl(VOID);
+#else
+INT Sight_ck_pl(VOID);
+#endif
 
 /*
     when G.pEm stands at its floor's height, not on an object, over a drop,
@@ -85,8 +92,14 @@ INT L_box_ckXZM(MATRIX* pMat, VECTOR* pOfs, SHORT Len, VECTOR* pPos);
     Step negative to at least them; the targets do not choose the direction.
     Returns 1, changing nothing, when both already equal their targets,
     otherwise 0
+    declared without a parameter list outside EM_SUB2.C: a character routine
+    passes a negative Step unconverted
  */
+#ifdef EM_SUB2_C
 INT At_size_move(USHORT Size0, USHORT Size1, USHORT Step);
+#else
+INT At_size_move();
+#endif
 
 /*
     moves G.pEm Speed forward and up by Up + Accel * Timer0. Returns that rise

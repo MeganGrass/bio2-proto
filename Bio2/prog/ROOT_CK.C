@@ -8,6 +8,7 @@
  *  D:\Bio2\prog\ROOT_CK.C
  */
 
+#define ROOT_CK_C    // selects the parameter lists in ROOT_CK.H
 #include "DEF\TYPES.H"
 #include "MAIN.H"
 #include "ROOM.H"

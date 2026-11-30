@@ -15,7 +15,6 @@
 ; Not all of the linked file comes from source:
 ;	"@OUT@\fill\HOLDA.OBJ" and	stand-ins: commons that hold the .bss no source defines (from
 ;	"@OUT@\fill\HOLDZ.OBJ"		Bio2\config\bssfill.txt)
-;	the equ lines			addresses of overlay entry functions
 ;
 ; Uninitialised globals (commons): the game's are tentative definitions in C, the SDK's are in its members, and
 ; PSYLINK allocates all of them, and the stand-ins, after all .bss. Their order is by the name's hash bucket, (the
@@ -128,22 +127,17 @@ text	group
 	inclib	"tools\custom-sdk\LIBAPI.LIB"
 	inclib	"tools\custom-sdk\LIBC.LIB"
 
-; Not from source: the entry functions of the seven overlay tasks, which Ld_task_tbl (MONITOR.C) points at. The
-; overlays below are placeholders: their own functions have other names (Title_task_stub ...) and lie at other
-; addresses, so the original's addresses are given here.
-Title_task	equ	$80101F7C
-Stage1_task	equ	$8011E864
-Stage2_task	equ	$80116EEC
-Stage3_task	equ	$8011CEC0
-Stage4_task	equ	$80118380
-Stage5_task	equ	$8011DCE0
-Stage6_task	equ	$80101DAC
-
-; The overlays. Each is a group of its own, written to its own file; all of them load at $80100000. An overlay's
-; objects are compiled with -Wa,sNAME, which names their sections NAME.rdata, NAME.text ...
-; All seven are placeholders. The overlay units EM10 and EM40 are compiled but belong to no group yet.
+; The overlays. Each is a group of its own, written to its own file; all of them load at $80100000. A group has two
+; objects: the ID word of its file (the section .id_NAME of NAMEID.OBJ, tools\gen_overlay_id.exe), which is first
+; in it, and the overlay's one unit, compiled with -Wa,sNAME, which names its sections NAME.rdata, NAME.text ...
+; A stage's unit #includes the sources of its enemies, and TITLE.C #includes SELECT.C. Overlay code and data are
+; static: the only global name of an overlay's unit is its entry function, which Ld_task_tbl (MONITOR.C) points at.
+; The link is one link, so a name that two groups define is an error, and a reference of one overlay to a name that
+; only another defines would link to the other's address.
 
 TITLE	group	obj($80100000),file("@OUT@\TITLE.BIN")
+	section .id_TITLE,TITLE
+	include	"@OUT@\TITLEID.OBJ"
 	section TITLE.rdata,TITLE
 	section TITLE.text,TITLE
 	section TITLE.ctors,TITLE
@@ -155,6 +149,8 @@ TITLE	group	obj($80100000),file("@OUT@\TITLE.BIN")
 	include	"@OUT@\TITLE.OBJ"
 
 STAGE1	group	obj($80100000),file("@OUT@\STAGE1.BIN")
+	section .id_STAGE1,STAGE1
+	include	"@OUT@\STAGE1ID.OBJ"
 	section STAGE1.rdata,STAGE1
 	section STAGE1.text,STAGE1
 	section STAGE1.ctors,STAGE1
@@ -166,6 +162,8 @@ STAGE1	group	obj($80100000),file("@OUT@\STAGE1.BIN")
 	include	"@OUT@\STAGE1.OBJ"
 
 STAGE2	group	obj($80100000),file("@OUT@\STAGE2.BIN")
+	section .id_STAGE2,STAGE2
+	include	"@OUT@\STAGE2ID.OBJ"
 	section STAGE2.rdata,STAGE2
 	section STAGE2.text,STAGE2
 	section STAGE2.ctors,STAGE2
@@ -177,6 +175,8 @@ STAGE2	group	obj($80100000),file("@OUT@\STAGE2.BIN")
 	include	"@OUT@\STAGE2.OBJ"
 
 STAGE3	group	obj($80100000),file("@OUT@\STAGE3.BIN")
+	section .id_STAGE3,STAGE3
+	include	"@OUT@\STAGE3ID.OBJ"
 	section STAGE3.rdata,STAGE3
 	section STAGE3.text,STAGE3
 	section STAGE3.ctors,STAGE3
@@ -188,6 +188,8 @@ STAGE3	group	obj($80100000),file("@OUT@\STAGE3.BIN")
 	include	"@OUT@\STAGE3.OBJ"
 
 STAGE4	group	obj($80100000),file("@OUT@\STAGE4.BIN")
+	section .id_STAGE4,STAGE4
+	include	"@OUT@\STAGE4ID.OBJ"
 	section STAGE4.rdata,STAGE4
 	section STAGE4.text,STAGE4
 	section STAGE4.ctors,STAGE4
@@ -199,6 +201,8 @@ STAGE4	group	obj($80100000),file("@OUT@\STAGE4.BIN")
 	include	"@OUT@\STAGE4.OBJ"
 
 STAGE5	group	obj($80100000),file("@OUT@\STAGE5.BIN")
+	section .id_STAGE5,STAGE5
+	include	"@OUT@\STAGE5ID.OBJ"
 	section STAGE5.rdata,STAGE5
 	section STAGE5.text,STAGE5
 	section STAGE5.ctors,STAGE5
@@ -210,6 +214,8 @@ STAGE5	group	obj($80100000),file("@OUT@\STAGE5.BIN")
 	include	"@OUT@\STAGE5.OBJ"
 
 STAGE6	group	obj($80100000),file("@OUT@\STAGE6.BIN")
+	section .id_STAGE6,STAGE6
+	include	"@OUT@\STAGE6ID.OBJ"
 	section STAGE6.rdata,STAGE6
 	section STAGE6.text,STAGE6
 	section STAGE6.ctors,STAGE6

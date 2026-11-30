@@ -39,8 +39,14 @@ extern UCHAR Em_dst_area_id;    // area it is routed to
     target's area it sets the destination at once and returns 1; else it
     computes a route only when the countdown in Root_ck_cnt reaches 0 (returns
     1), and returns 2 until then
+    declared without a parameter list outside ROOT_CK.C: the zombie's overlay
+    source passes its Mode unconverted
  */
+#ifdef ROOT_CK_C
 INT Root_ck(VECTOR* pDest, UCHAR Dest_area, UCHAR Mode);
+#else
+INT Root_ck();
+#endif
 
 /*
     returns a random area number, or 0xFF when the room has no areas

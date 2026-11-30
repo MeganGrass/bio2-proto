@@ -8,6 +8,7 @@
  *  D:\Bio2\prog\SPL_AUTO.C
  */
 
+#define SPL_AUTO_C      // selects Spl_soba_pos_set with its parameters
 #include "DEF\TYPES.H"
 #include <LIBGTE.H>
 #include <LIBGPU.H>

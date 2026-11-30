@@ -201,12 +201,13 @@ VOID Sce_at(VOID);
     returns the value of the floor area that holds the point; no return value is set
     when none does
 
-    declared without a parameter list for SND, which passes whole words
+    declared without a parameter list outside SCE_AT.C: SND and the zombie's
+    overlay source pass whole words
  */
-#ifdef SND_C
-LONG Floor_check();
-#else
+#ifdef SCE_AT_C
 LONG Floor_check(SHORT x, SHORT z);
+#else
+LONG Floor_check();
 #endif
 
 /*
