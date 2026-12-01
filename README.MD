@@ -6,7 +6,7 @@
 
 ## About
 
-* The main executables is completely decompiled and byte-matching. overlays are wip.
+* the main executable and all overlays are completely decompiled and byte-matching
 
 ## Build
 
