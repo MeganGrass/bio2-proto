@@ -31,15 +31,18 @@
 
 // globals without an initialiser
 OM_CC Cc_work;                  // the colour-change work
-SHORT Om_fall_old_dir_x;        // the box's rotation before it fell, x
+SHORT Om_fall_old_dir_x;        // the box's rotation when its fall was set up, x; not read
 SHORT Om_fall_old_dir_y;        // not accessed
-SHORT Om_fall_old_dir_z;        // the box's rotation before it fell, z
+SHORT Om_fall_old_dir_z;        // the box's rotation when its fall was set up, z; not read
 OBJ_MODEL_WORK Ob_model[32];    // the room object works
 SHORT Om_fall_dir_x;            // direction the box falls along x: -1, 0 or +1
 SHORT Om_fall_dir_y;            // not accessed
 SHORT Om_fall_dir_z;            // direction the box falls along z: -1, 0 or +1
+UCHAR Ob_unk_c[4];              // unknown; no code names it
+UCHAR Om_unk_o[8];              // unknown; no code names it
 
-// {object Id, frames per colour set, colour sets} of the colour-change objects, 0xFF ends
+// {object Id, frames per colour set, colour sets} of the colour-change objects, 0xFF ends. Id 3 is
+// OM_ID_MIZU
 UCHAR Om_cc_tbl[7] =
 {
     0x03,    // 0 //
@@ -71,6 +74,8 @@ VOID Om_init(UCHAR Om_no, ULONG* pTmd_adr)
         G.pOld_tmd = pTmd_adr;
         Mapping_tmd(2, pTmd_adr, pOm->Tpage, pOm->Clut);
     }
+    // the TMD's object entries follow its three-word head, seven words each: the first holds
+    // the triangles, the second the quadrangles
     pOm->pTmd = pTmd_adr + 3;
     pOm->Routine_0 = 0;
     pOm->Routine_1 = 0;
@@ -110,8 +115,12 @@ VOID Col_chg_init(VOID)
             goto next;
 found:
             No = D0 / 3;
-            Clut = GetClut(0x130, Cc_work.Num + 0x1E0);
+            Clut = GetClut(0x130, Cc_work.Ccol_no + 0x1E0);
 
+            // put the new CLUT id in both buffers' packets (word 5 of an object entry is its
+            // primitive count; the top half of a packet's word 3 is its CLUT id). D0 takes the
+            // old CLUT's VRAM line, bits 6 and up of the id, from the first packet of each part;
+            // the quadrangles' line, when there are any, is the one kept
             Poly_num = pOm->pTmd[5];
             pPkt = pOm->pPacket;
             p = pPkt;
@@ -138,23 +147,25 @@ found:
                 p += sizeof(POLY_GT4) / sizeof(ULONG);
             }
 
-            pCc = &Cc_work.Part[Cc_work.Num];
+            pCc = &Cc_work.Cc_parts[Cc_work.Ccol_no];
             pCc->Ctr = 0;
-            pCc->Wait = Om_cc_tbl[No + 1];
-            pCc->Num = Om_cc_tbl[No + 2];
-            pCc->Cnt = 0;
+            pCc->Cc_wait = Om_cc_tbl[No + 1];
+            pCc->Cc_num = Om_cc_tbl[No + 2];
+            pCc->Cc_cnt = 0;
+            // each move copies 16 colours from the model's CLUT line to the object's own CLUT;
+            // Tex_ctr sets the source x
             for (i = 0; i < 2; i++)
             {
-                pMove = &pCc->Move[i];
+                pMove = &pCc->Cc_dr_move[i];
                 SetDrawMove((DR_MOVE*)pMove);
                 pMove->sx = 0;
                 pMove->sy = D0;
                 pMove->x0 = 0x130;
-                pMove->y0 = Cc_work.Num + 0x1E0;
+                pMove->y0 = Cc_work.Ccol_no + 0x1E0;
                 pMove->w = 0x10;
                 pMove->h = 1;
             }
-            Cc_work.Num++;
+            Cc_work.Ccol_no++;
         }
 next:
         ;
@@ -166,16 +177,17 @@ VOID Tex_ctr(VOID)
     OM_CC_WORK* pCc;                // colour-change slot
     ULONG i;                        // its index
 
-    for (i = 0; i < Cc_work.Num; i++)
+    for (i = 0; i < Cc_work.Ccol_no; i++)
     {
-        pCc = &Cc_work.Part[i];
-        pCc->Move[G.Cbuf_id].sx = (pCc->Cnt / pCc->Wait) << 4;
-        pCc->Cnt++;
-        if (pCc->Cnt == pCc->Num * pCc->Wait)
+        pCc = &Cc_work.Cc_parts[i];
+        // colour set number times 16 colours
+        pCc->Cc_dr_move[G.Cbuf_id].sx = (pCc->Cc_cnt / pCc->Cc_wait) << 4;
+        pCc->Cc_cnt++;
+        if (pCc->Cc_cnt == pCc->Cc_num * pCc->Cc_wait)
         {
-            pCc->Cnt = 0;
+            pCc->Cc_cnt = 0;
         }
-        addPrim(G.Ot2[G.Cbuf_id], &pCc->Move[G.Cbuf_id]);
+        addPrim(G.Ot2[G.Cbuf_id], &pCc->Cc_dr_move[G.Cbuf_id]);
     }
 }
 
@@ -205,6 +217,7 @@ VOID Om_move(VOID)
                 {
                     Om_move_tbl[pOm->Id - 1](pOm);
                 }
+                // the enemies give way to the object
                 Num = G.Enemy_num;
                 pEm = G.Enemy;
                 while (Num)
@@ -216,6 +229,7 @@ VOID Om_move(VOID)
                     }
                     pEm++;
                 }
+                // and the object to the other objects
                 for (i = 0; i < G.pRoom->nOmodel; i++)
                 {
                     pOm2 = &Ob_model[i];
@@ -224,6 +238,8 @@ VOID Om_move(VOID)
                         Oma_ck_om(pOm2, pOm);
                     }
                 }
+                // Bak_x and Bak_z are what the labels below put back: for an OM_MO object,
+                // taken after the player has moved it, so only the walls move it back
                 if (pOm->Be_flg & OM_MO)
                 {
                     Oma_ck_oba(OM_PL, pOm, 1);
@@ -247,8 +263,13 @@ VOID Om_move(VOID)
                 {
                     pOm->Push_cnt = 0;
                 }
+                // a push starts when the count reaches 9. While it goes on, the count is put
+                // back to 8, to reach 9 again next frame. A refused push leaves 10, so the
+                // count goes on past 9 and the push is not tried again until the count has
+                // restarted (or has wrapped round)
                 if (!(pOm->Be_flg & OM_NO_PUSH) && pOm->Push_cnt == 9)
                 {
+                    // the player's overlap moves the object; a wall refuses the push
                     Oma_ck_oba(OM_PL, pOm, 1);
                     if (Sca_ck_hit_om(pOm, 2))
                     {
@@ -257,10 +278,12 @@ VOID Om_move(VOID)
                     }
                     pOm->Push_cnt = 8;
                     G.Status_flg |= STAT_PUSH_OBJ;
+                    // the box stays put until the player is in the push routine
                     if (G.Player.Routine_1 != 8)
                     {
                         goto restore;
                     }
+                    // an enemy in the way moves the object off it; a move in x or z refuses the push
                     Num = G.Enemy_num;
                     pEm = G.Enemy;
                     while (Num)
@@ -289,6 +312,8 @@ VOID Om_move(VOID)
                     }
                     goto pushed;
                 }
+                // restore: put the object back and keep it out of the walls. pushed: push the
+                // player out of it. moved: remember where it is, for next frame
 restore:
                 pOm->M.t[0] = Bak_x;
                 pOm->M.t[2] = Bak_z;
@@ -332,12 +357,14 @@ VOID Om_trans(VOID)
             {
                 RotMatrix(&pOm->Cdir, &pOm->M);
                 CompM(pOm->pSuper, &pOm->M, &pOm->Workm);
+                // the box's position is its base: its model is drawn 900 higher (y points down)
                 if (pOm->Id == OM_ID_BOX)
                 {
                     pOm->Workm.t[1] -= 900;
                 }
                 Set_light((VECTOR*)pOm->Workm.t);
                 SetColorMatrix(&Shitai_color_mat);
+                // the light matrix turned into the object's own coordinates
                 MulMatrix0(&Shitai_light_mat, &pOm->Workm, &M);
                 SetLightMatrix(&M);
                 CompM(&GsWSMATRIX, &pOm->Workm, &M);
@@ -407,14 +434,14 @@ VOID Om_move_box(OBJ_MODEL_WORK* pOm)
     static SHORT Dir_spd_add;       // tilt acceleration per frame
     static SHORT Fall_spd;          // vertical fall speed
     static SHORT Dir_sum;           // tilt total; the step passing 0x400 (a quarter turn) is trimmed
-    static SHORT Ground;            // ground height under the box, read once when the drop starts
+    static SHORT Ground;            // ground height under the box, read once, on the drop's first frame
     static SVECTOR Add_dir;         // rotation added to the box this frame
     static UCHAR In_water_flg;      // set once the box has entered the water
     VECTOR Water_pos;               // position of a splash effect
 
     switch (pOm->Routine_1)
     {
-    case 0:
+    case 0:     // set up the fall
         Pos_spd = Pos_spd_add = 13;
         Dir_spd_add = 8;
         Dir_sum = 0;
@@ -427,10 +454,11 @@ VOID Om_move_box(OBJ_MODEL_WORK* pOm)
         pOm->Routine_1 = 1;
         pOm->Routine_2 = 0;
         // fall through
-    case 1:
+    case 1:     // slide and tip; from the 13th frame (counted in Routine_2) also drop
         pOm->M.t[0] += Pos_spd * Om_fall_dir_x;
         pOm->M.t[2] += Pos_spd * Om_fall_dir_z;
 
+        // tip about the level axis across the way it goes, top foremost, up to a quarter turn
         if (Dir_sum < 0x400)
         {
             Dir_sum += Dir_spd;
@@ -470,6 +498,10 @@ VOID Om_move_box(OBJ_MODEL_WORK* pOm)
                     In_water_flg = 1;
                     Snd_se_stad(0x2080000, OM_POS(pOm));
 
+                    // twelve splashes (effect 6, type 2) round the edge of a square of side
+                    // 1800 about the box. The heading of each goes with its place: 0 on the
+                    // +z side, 0x400 on +x, 0x800 on -z, 0xC18 on -x, and between these at
+                    // the corners
                     Water_pos.vy = pOm->M.t[1];
                     Water_pos.vx = pOm->M.t[0] + 900;
                     Water_pos.vz = pOm->M.t[2] + 900;
@@ -510,11 +542,12 @@ VOID Om_move_box(OBJ_MODEL_WORK* pOm)
         }
         else
         {
+            // before the drop, sink a little while tipping
             pOm->M.t[1] += (SHORT)(Pos_spd / 3);
         }
         break;
 
-    case 2:
+    case 2:     // landed: hop up and on, tipping a little further
         if (pOm->Water == 0)
         {
             Snd_se_stad(0x2060000, OM_POS(pOm));
@@ -527,7 +560,7 @@ VOID Om_move_box(OBJ_MODEL_WORK* pOm)
         pOm->Routine_1++;
         break;
 
-    case 3:
+    case 3:     // come down again, tipping back, and end the fall
         pOm->M.t[1] += 30;
         pOm->M.t[0] += Om_fall_dir_x * 20;
         pOm->M.t[2] += Om_fall_dir_z * 20;

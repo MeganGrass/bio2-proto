@@ -36,9 +36,9 @@
 ULONG Se_on(SCE_TASK* pSce)
 {
     UCHAR* pData;                   // the opcode
-    ULONG D0;                       // byte +1 of the record, the top byte of the sound code
-    ULONG D1;                       // halfword +2, the rest of the sound code
-    ULONG D2;                       // halfword +4: what the point is relative to (low byte) and its number (high byte)
+    ULONG D0;                       // [1]: sound bank
+    ULONG D1;                       // halfword [2]: sound effect number (low byte) and 3D flag (high byte)
+    ULONG D2;                       // halfword [4]: what the point is relative to (low byte) and its number (high byte)
     LONG Pos_x;                     // base position
     LONG Pos_y;                     // base position
     LONG Pos_z;                     // base position
@@ -76,6 +76,9 @@ offset_done:
     Vec.vx = *(USHORT*)(pData + 6) + Pos_x;
     Vec.vy = *(USHORT*)(pData + 8) + Pos_y;
     Vec.vz = *(USHORT*)(pData + 10) + Pos_z;
+    // Snd_se_stad's code: bank in bits 24-31, sound effect number in bits 16-23, 3D flag in bits
+    // 0-7. D1 is sign extended and then shifted as unsigned, so a 3D flag of 0x80 or more would
+    // also set bits 8-23, turning the sound effect number into 0xFF
     Snd_se_stad((D0 << 24) | ((D1 & 0xFF) << 16) | (D1 >> 8), &Vec);
     pSce->Data = pData + 12;
     return 1;
@@ -87,6 +90,8 @@ ULONG Sca_id_set(SCE_TASK* pSce)
     ULONG Slot;                     // index of the collision area's entry pointer
 
     pData = pSce->Data;
+    // seen as an array of pointers, the collision header holds Cx and Cz in word 0 and the
+    // pointer to area n in word n + 1; the next two handlers index it in the same way
     Slot = pData[1] + 1;
     ((SCA_DATA**)G.pRoom->pSca)[Slot][pData[2]].Attr = pData[3];
     pSce->Data = pData + 4;
@@ -135,8 +140,8 @@ ULONG Sca_type_set(SCE_TASK* pSce)
 ULONG Sce_espr_on(SCE_TASK* pSce)
 {
     UCHAR* pData;                   // the opcode
-    ULONG D0;                       // halfword +2: effect id (low byte) and type (high byte)
-    ULONG D1;                       // halfword +4: parent kind and number; then halfword +6
+    ULONG D0;                       // halfword [2]: effect id (low byte) and type (high byte)
+    ULONG D1;                       // halfword [4]: parent kind and number; then halfword [6], the magnification
     MATRIX* pMat;                   // parent matrix
     VECTOR Vec;                     // position under the parent
 
@@ -165,6 +170,7 @@ ULONG Sce_espr_on(SCE_TASK* pSce)
     Vec.vx = *(USHORT*)(pData + 8);
     Vec.vy = *(USHORT*)(pData + 0xA);
     Vec.vz = *(USHORT*)(pData + 0xC);
+    // Esp_call's code: id in bits 24-31, type in bits 16-23, magnification in bits 0-15
     Esp_call((D0 << 24) | ((D0 >> 8) << 16) | D1, *(USHORT*)(pData + 0xE), pMat, &Vec);
     pSce->Data = pData + 0x10;
     return 1;
@@ -332,7 +338,7 @@ ULONG Plc_gun(SCE_TASK* pSce)
 ULONG Plc_neck(SCE_TASK* pSce)
 {
     ENEMY_WORK* pW;                 // the script's work
-    ULONG D0;                       // neck mode, then the halfword at +8
+    ULONG D0;                       // neck mode, then the two turn steps (halfword [8])
 
     pW = pSce->pWork;
     D0 = pSce->Data[1];
@@ -359,6 +365,7 @@ ULONG Plc_neck(SCE_TASK* pSce)
     pW->Neck_point_y = *(USHORT*)(pSce->Data + 4);
     pW->Neck_point_z = *(USHORT*)(pSce->Data + 6);
     D0 = *(SHORT*)(pSce->Data + 8);
+    // with NECK_FLG_SCE_SPEED, Rot_neck steps the yaw by unk09E and the pitch by unk09F
     pW->unk09E = D0;
     pW->unk09F = D0 >> 8;
     pSce->Data += 10;
@@ -422,12 +429,12 @@ ULONG Plc_rot(SCE_TASK* pSce)
 ULONG Sce_em_set(SCE_TASK* pSce)
 {
     ENEMY_WORK* pEm;                // enemy slot being set up
-    UCHAR* pData;                   // the record, from the opcode's third byte
+    UCHAR* pData;                   // the record from byte [2]: pData[n] is record byte [n + 2]
     ULONG* pFlg;                    // flag bank of the enemies already killed (by stage)
-    ULONG D0;                       // enemy number, later Sc_id bit 0x20
+    ULONG D0;                       // enemy slot number, later Type bit 0x20
     UCHAR* pScd;                    // the opcode
     LONG Motion;                    // motion word of the record, 0 = none
-    ULONG D1;                       // record bit 7, then the enemy kind, free-work top, motion word
+    ULONG D1;                       // bit 7 of the slot byte, then the enemy kind, free-work top, motion word
 
     DbgMenu_wk.Mem[0] = (ULONG)G.pFree_work;
     pScd = pSce->Data;
@@ -452,7 +459,7 @@ ULONG Sce_em_set(SCE_TASK* pSce)
             goto exit;
         }
     }
-    pEm->Sc_id = pData[1];
+    pEm->Type = pData[1];
     pEm->Em_set_flg = pData[5];
     pEm->Sce_flg = 0;
     pEm->Pos_x = *(SHORT*)(pData + 6);
@@ -464,6 +471,7 @@ ULONG Sce_em_set(SCE_TASK* pSce)
     pEm->Cdir_x = 0;
     pEm->Cdir_y = *(USHORT*)(pData + 0xE);
     pEm->Cdir_z = 0;
+    // floors are 1800 apart, and up is negative y
     pEm->nFloor = pData[2];
     pEm->Ground = pData[2] * -1800;
     *(ULONG*)&pEm->Routine_0 = 0;
@@ -478,7 +486,10 @@ ULONG Sce_em_set(SCE_TASK* pSce)
         goto exit;
     }
     G.SaveData.Em_set_num++;
+    // Root_ck searches for a route when this count runs out; starting it from the slot number
+    // spreads the enemies' searches over different frames
     pEm->Root_ck_cnt = D0 & 7;
+    // Model_type bit 0 is kept only when the enemy set up before is of the same kind
     D1 = Em_kind_search(pData[0]);
     pEm->Model_type = pData[4];
     if (pData[4] & 1)
@@ -495,6 +506,7 @@ ULONG Sce_em_set(SCE_TASK* pSce)
         pEm->Be_flg = 0x2001;
     }
     pEm->Id = pData[0];
+    // D1 is now the top of free work: first the AT_POS, then a new model and the body parts
     D1 = (ULONG)G.pFree_work;
     pEm->pAt_size = &Em_at_size_dmy;
     pEm->pAt_pos = (AT_POS*)D1;
@@ -505,8 +517,11 @@ ULONG Sce_em_set(SCE_TASK* pSce)
         Sce.C_id = pData[0];
         Sce.C_model_type = pEm->Model_type;
         D1 = (ULONG)Emd_load(Sce.C_id, Sce.C_model_type, pEm, (UCHAR*)D1);
+        // Emd_load sleeps for a frame; select the room's main script again
         Sce.Type = 0;
         Sce.pCScd = G.pRoom->pScd;
+        // with Model_type 1 Emd_load has put the model over the file's sub motion data: use that of
+        // the enemy loaded before
         if (pEm->Model_type == 1)
         {
             pEm->pSub0_kan_t_ptr = Sce.pC_em->pSub0_kan_t_ptr;
@@ -514,6 +529,7 @@ ULONG Sce_em_set(SCE_TASK* pSce)
             pEm->pSub1_kan_t_ptr = Sce.pC_em->pSub1_kan_t_ptr;
             pEm->pSub1_seq_t_ptr = Sce.pC_em->pSub1_seq_t_ptr;
         }
+        // Ids 0x1C to 0x1F take all their motion data from the enemy loaded before
         if ((ULONG)(pEm->Id - 0x1C) < 4)
         {
             pEm->pKan_t_ptr = Sce.pC_em->pKan_t_ptr;
@@ -540,10 +556,13 @@ ULONG Sce_em_set(SCE_TASK* pSce)
     Sa_dat_set(pEm, pEm->pSa_dat);
     G.pFree_work = (UCHAR*)D1;
     G.Enemy_num++;
-    D0 = pEm->Sc_id & 0x20;
-    pEm->Sc_id &= 0xDF;
+    // run the enemy's routine with Type bit 5 clear, and put the bit back afterwards
+    D0 = pEm->Type & 0x20;
+    pEm->Type &= 0xDF;
     G.pEm = pEm;
     Em_move_tbl[pEm->Id - 0x10]();
+    // a motion then puts the enemy in the scripted routine, as Plc_motion does; the record's
+    // Routine_1 byte is one more than the value
     Motion = *(SHORT*)(pData + 0x10);
     if (Motion)
     {
@@ -556,13 +575,14 @@ ULONG Sce_em_set(SCE_TASK* pSce)
         pEm->Sce_flg = *(USHORT*)(pData + 0xC);
         Em_move_tbl[pEm->Id - 0x10]();
     }
-    pEm->Sc_id |= D0;
-    if (pEm->Sc_id & 0x40)
+    pEm->Type |= D0;
+    if (pEm->Type & 0x40)
     {
         pEm->Neck_flg = NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
     }
 exit:
     pSce->Data += 0x14;
+    // the free work this enemy used, added to the debug display's total
     DbgMenu_wk.Mem[4] += G.pFree_work - (UCHAR*)DbgMenu_wk.Mem[0];
     return 1;
 }
@@ -580,6 +600,7 @@ VOID Sce_em_wait_set(ENEMY_WORK* pSrc)
             G.Enemy_num++;
             G.SaveData.Em_set_num++;
             pEm->Be_flg = 1;
+            // Shitai_save_set, the only caller, clears pSrc->Be_flg first, so this test is false there
             if (pSrc->Be_flg & 0x2000)
             {
                 pEm->Be_flg = 0x2001;
@@ -686,6 +707,8 @@ ULONG Sce_fade_set(SCE_TASK* pSce)
     UCHAR* pData;                   // the opcode
 
     pData = pSce->Data;
+    // Fade_set takes the fade number and the semi-transparency rate in one halfword; 7 is the
+    // ordering table slot
     Fade_set(pData[1] | (pData[2] << 8), *(SHORT*)(pData + 4), pData[3], 7);
     pSce->Data = pData + 6;
     return 1;

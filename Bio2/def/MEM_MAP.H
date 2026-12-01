@@ -25,14 +25,17 @@
 
 // shared load buffers
 #define RDTFile               0x80100000                       // overlay load address and general load buffer (TEX_TIM,
-                                                               // door sound VB, item pictures); free work base
+                                                               // ST_00_TIM, door sound VB, item pictures); free work
+                                                               // follows the stage overlay loaded here
 #define EM_WORK_LIMIT         0x80190000                       // the debug menu counts free work up to here
-#define TIMFile               0x80198000                       // general load buffer (memory card background, arms
-                                                               // sound VB, status screen scripts and pictures)
+#define TIMFile               0x80198000                       // general load buffer (TIMs of the title, player select
+                                                               // and memory card screens, the title's movie work, arms
+                                                               // sound VB, map screen scripts); Bg_image_load draws
+                                                               // from here
 
 // MAIN: background decoding (Bg_draw)
 #define BG_BS_BUF             ((UCHAR*)0x80190000)             // BS chunk
-#define BG_IMG_BUF            ((ULONG*)0x80198000)             // decoded image, then a copy of the drawn background
+#define BG_IMG_BUF            ((ULONG*)0x80198000)             // decoded slices, then a copy of the drawn background
 #define BG_DCT_IN_BUF         ((ULONG*)0x80199E00)             // MDEC input
 #define BG_TIM_BUF            ((ULONG*)0x801A5800)             // decompressed TIM
 
@@ -57,14 +60,14 @@
 // ESP
 #define ESP_CORE_BUF          0x801ECD00                       // CORE00.ESP
 #define ESP_PM_MATW           ((MATRIX*)0x1F800000)            // Esp_move's work in the scratchpad
-#define ESP_PM_VRES           ((VECTOR*)0x1F800020)
-#define ESP_PM_TMP            ((SVECTOR*)0x1F80002C)
+#define ESP_PM_VRES           ((VECTOR*)0x1F800020)            // transformed vector (its pad overlaps ESP_PM_TMP)
+#define ESP_PM_TMP            ((SVECTOR*)0x1F80002C)           // vector to transform, or rotation angles
 
 // GAME
-#define SCRATCH_SV            ((SVECTOR*)0x1F80002C)           // a vector kept in the scratchpad
+#define SCRATCH_SV            ((SVECTOR*)0x1F80002C)           // Game_loop: offset of the light put ahead of the player
 
 // MD_SUB
-#define MD_PRIM_TOP           0x8018FFF0                       // mapModelingData moves primitive data to just below
+#define MD_PRIM_TOP           0x8018FFF0                       // Mapping_tmd moves a TMD's texture records to end here
 
 // MEM_CARD
 #define MCARD_WORK            ((MWORK*)0x801FF404)             // the card screen's work (pMwork)
@@ -90,7 +93,7 @@
 
 // TITLE: player select screen and load menu
 #define SELECT_WORK_ADDR      ((SELECT_WORK*)0x80190000)       // the player select screen's work
-#define SELECT_WEP1_LOAD_ADDR ((UCHAR*)0x801460EC)             // its weapon hand file is read here
+#define SELECT_WEP1_LOAD_ADDR ((UCHAR*)0x801460EC)             // the second player's weapon hand file is read here
 #define TITLE_CARD_BUF        ((UCHAR*)0x80180000)             // save buffer given to Card_access
 
 // SND: sound header and sequence buffers
@@ -103,7 +106,7 @@
 // STATUS and ST_SUB00: primitive pools (two buffers each) and load buffers
 #define St_item_sprt          ((SPRT*)TIMFile)                 // item sprites (St_init_item_sprt)
 #define St_num_sprt           ((SPRT*)0x80199800)              // number sprites (St_init_num_sprt)
-#define St_prim_f             ((LINE_F2*)0x8019A000)           // ECG trace lines
+#define St_prim_f             ((LINE_F2*)0x8019A000)           // ECG trace and sweep lines
 #define St_map_ft4            ((POLY_FT4*)0x8019A800)          // map player marker
 #define St_map_sprt           ((SPRT*)0x8019A900)              // map sprites
 #define St_load_buf           0x801A0000                       // item picture load buffer and VRAM save buffer
@@ -111,6 +114,6 @@
 // STATUS: the primitives of the sprite groups, St_sprt_tbl[].pPrim
 #define ST_ITEM_GRP_SPRT(n)   ((SPRT*)(0x8019B000 + (n) * 0x600))    // item screen's n-th group
 #define ST_MAP_GRP_SPRT(n)    ((SPRT*)(0x801BB014 + (n) * 0x600))    // map screen's n-th group
-#define ST_HINT_GRP_SPRT(n)   ((SPRT*)(0x8019B000 + (n) * 0x800))    // map hint screen's n-th place
+#define ST_HINT_GRP_SPRT(n)   ((SPRT*)(0x8019B000 + (n) * 0x800))    // unused map hint screen's n-th place
 
 #endif      // MEM_MAP_H

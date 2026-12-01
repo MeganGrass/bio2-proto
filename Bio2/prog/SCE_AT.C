@@ -57,6 +57,7 @@ ULONG (*Sce_at_jump_tbl[14])() =
 
 USHORT Hit_ck_box(VECTOR* pPos, HIT_BOX* pBox)
 {
+    // one unsigned comparison per axis tests 0 <= offset <= size, both edges included
     if ((ULONG)(pPos->vx - pBox->X) > pBox->W || (ULONG)(pPos->vz - pBox->Z) > pBox->D)
     {
         return 0;
@@ -75,6 +76,7 @@ ULONG Sce_at_check(ENEMY_WORK* pEm, ULONG attribute, ULONG auto_flg)
     ULONG Num;                      // number of areas in use
     SCE_AOT* pAot;                  // area being tested
 
+    // the front point: 620 along x turned by the heading, from the work's position
     Svec.vx = 0x26C;
     Svec.vz = 0;
     Rot_vector(pEm->Cdir_y, &Svec, &Svec);
@@ -85,6 +87,7 @@ ULONG Sce_at_check(ENEMY_WORK* pEm, ULONG attribute, ULONG auto_flg)
     Num = G.nSce_aot;
     i = 0;
     j = 0;
+    // the table can have empty slots: only the used ones count toward nSce_aot
     while (i < Num)
     {
         pCAot = pAot = G.Sce_aot[j];
@@ -122,8 +125,11 @@ ULONG Sce_at_check(ENEMY_WORK* pEm, ULONG attribute, ULONG auto_flg)
         }
         else
         {
-            *(LONG*)Work = 0;
+            *(LONG*)Work = 0;    // Work[0] and Work[1] together
         }
+        // build the region with the offset added. Work[2] to Work[9] are the four corners, where
+        // Hit_ck_point4 finds them when Work is passed as a VCUT; or Work[2] to Work[5] form a
+        // HIT_BOX
         if (pAot->Type & SCE_POINT4)
         {
             Work[2] = Work[0] + ((SCE_AOT2*)pAot)->Xz[0][0];
@@ -176,6 +182,8 @@ ULONG Sce_at_check(ENEMY_WORK* pEm, ULONG attribute, ULONG auto_flg)
         }
         G.SaveData.F_atari = j - 1;
 hit:
+        // the handler's data starts 0x14 bytes into a four-point record and 0xC into a
+        // rectangular one
         if (auto_flg)
         {
             if (!pAot->Id)
@@ -267,6 +275,7 @@ ULONG Sce_Step_height(SHORT* pData)
 {
     LONG Dist;                      // distance along the stairs, then the height
 
+    // Dist grows from the edge of the area that the side names toward the opposite edge
     switch ((USHORT)pData[0])
     {
     case 0:
@@ -324,6 +333,7 @@ ULONG Sce_Damage(UCHAR* pData)
     G.pEm->Life -= *(USHORT*)(pData + 2);
     if (G.pEm->Life < 0)
     {
+        // Routine_0 3 is death, 2 the reaction to a hit
         if (G.pEm->Routine_0 != 3)
         {
             G.pEm->Routine_0 = 3;
@@ -340,6 +350,7 @@ ULONG Sce_Damage(UCHAR* pData)
         G.pEm->Routine_3 = 0;
         Dir = Direction_ck(pCAot->X + (pCAot->W >> 1), pCAot->Z + (pCAot->D >> 1), G.pEm->Pos_x, G.pEm->Pos_z);
         Dir -= G.pEm->Cdir_y;
+        // Add_speedXZ turns Dir by the heading again, so the step points away from the centre
         G.pEm->Spd_x = 200;
         Add_speedXZ(Dir);
     }
@@ -362,6 +373,7 @@ ULONG Sce_Stairs_x(VOID* pData)
     SCE_AOT* pAot;                  // the area being handled
 
     pAot = pCAot;
+    // Routine_2: 1 goes up, 2 goes down. Side names the half where the foot of the stairs is
     if (G.pEm->Pos_x - pAot->X < pAot->W >> 1)
     {
         if (pAot->Side == 0)
@@ -425,6 +437,7 @@ ULONG Sce_Stairs_z(VOID* pData)
         }
     }
     G.Status_flg |= STAT_PL_BUSY;
+    // bit 7 tells the stairs routine going up that the stairs run along z
     G.pEm->unk09E = pAot->No | 0x80;
     return 1;
 }
@@ -444,6 +457,7 @@ VOID Sce_at(VOID)
     ULONG j;                        // enemy slot
 
     Sce_at_check((ENEMY_WORK*)&G.Player, SCE_PLAYER, 0);
+    // go through the slots until Enemy_num live enemies have been checked
     for (i = 0, j = 0; i < G.Enemy_num; j++)
     {
         if (G.Enemy[j].Be_flg & 1)
@@ -464,12 +478,14 @@ LONG Floor_check(SHORT x, SHORT z)
 {
     FLOOR_AREA* p;                  // floor record
 
+    // step over the count halfword; the list is walked to a record with X 0, and the count is
+    // not read
     p = (FLOOR_AREA*)((UCHAR*)G.pRoom->pFloor + 2);
     do
     {
         if ((ULONG)(x - p->X) < p->W && (ULONG)(z - p->Z) < p->D)
         {
-            return p->Val;
+            return p->Type;
         }
         p++;
     } while (p->X != 0);
@@ -488,6 +504,7 @@ VOID Bg_image_load(SHORT y)
     ULONG* pBuf;                    // source buffer
 
     pBuf = (ULONG*)TIMFile;
+    // 0x14 bytes: the header of a TIM without a CLUT, up to its pixel data
     if (Bg_tim_on == 1)
     {
         pBuf = (ULONG*)(TIMFile + 0x14);

@@ -28,7 +28,8 @@
 #include "EM25.H"
 #include "DEF\FLAG.H"
 
-// hit sizes of the character
+// hit sizes of the character: offset x, y, z, radius W, half height, radius D. The code selects
+// 0, the usual one, and 2, narrow and tall, for climbing between floor, wall and ceiling
 static AT_SIZE Em25_at[4] =
 {
     { 0, -900, 0, 1000, 900, 1000 },    // 0 //
@@ -80,7 +81,8 @@ static CODE_PTR Em25_routine_0[8] =
     &Em25_Dead         // 7 //
 };
 
-// Em25_Move: decision routines by Sc_id, run while Routine_1 is 0
+// Em25_Move: decision routines by Type, run while Routine_1 is 0. A move started with Routine_1 1
+// runs until a routine clears it
 static CODE_PTR Em25_move_tbl[8] =
 {
     &Em25_Move_type00,    // 0 //
@@ -114,14 +116,14 @@ static CODE_PTR Em25_mv_tbl[16] =
     &Em25_mv0f     // 15 //
 };
 
-// Em25_mv00_00: the move it starts next, by the sight flag and a random number
+// Em25_mv00_00: the move it starts next, by the sight flag (row) and a random number 0-7
 static UCHAR Em25_mv00_next_tbl[2][8] =
 {
     { 2, 1, 2, 2, 2, 1, 2, 5 },     // 0 //
     { 11, 4, 5, 11, 3, 5, 4, 4 }    // 1 //
 };
 
-// Em25_mv00: routines by Sc_id
+// Em25_mv00: routines by Type
 static CODE_PTR Em25_mv00_tbl[8] =
 {
     &Em25_mv00_00,    // 0 //
@@ -150,7 +152,7 @@ static UCHAR Em25_pl_blood_tbl[2][2] =
 
 static VECTOR Em25_mv07_esp_ofs = { 500, 0, 0, 0 };    // offset Em25_mv07 gives to Esp_call
 
-// Em25_Damage: damage routines by Routine_2
+// Em25_Damage: damage routines by Routine_2 (Weapon_at_ck stores an Atk_rtn2_tbl value there)
 static CODE_PTR Em25_dm_tbl[8] =
 {
     &Em25_dm00,    // 0 //
@@ -192,7 +194,7 @@ static UCHAR Em25_bombed_parts[8] =
     0     // 7 //
 };
 
-// Em25_Die: death routines by Routine_1
+// Em25_Die: death routines by Routine_1 (the weapon of the hit; Blast_ck stores Blast_rtn)
 static CODE_PTR Em25_die_tbl[22] =
 {
     &Em25_die01,    // 0 //
@@ -238,7 +240,7 @@ static CODE_PTR Pldie_Em25_tbl[2] = { &Em25_pldie00, &Em25_pldie01 };
 
 static VOID Em25(VOID)
 {
-    if (!(G.Stop_flg & STOP_ENEMY_MOVE) && !(G.pEm->Sc_id & 0x20))
+    if (!(G.Stop_flg & STOP_ENEMY_MOVE) && !(G.pEm->Type & 0x20))
     {
         Em25_routine_0[G.pEm->Routine_0]();
         Oba_set_ofs(G.pEm);
@@ -270,24 +272,24 @@ static VOID Em25_Init(VOID)
     G.pEm->Dest_z = G.Player.Pos_z;
     G.pEm->Neck_flg = 0;
     G.pEm->Neck_no = 0;
-    if (G.pEm->Sc_id < EM25_SC_CEILING)
+    if (G.pEm->Type < EM25_SC_CEILING)
     {
         G.pEm->Cdir_x = 0;
         G.pEm->Cdir_z = 0;
         G.pEm->Pos_y = G.pEm->nFloor * -1800;
     }
-    if (G.pEm->Sc_id >= EM25_SC_CEILING && G.pEm->Sc_id < 0x20)
+    if (G.pEm->Type >= EM25_SC_CEILING && G.pEm->Type < 0x20)
     {
         G.pEm->Cdir_x = 0;
         G.pEm->Cdir_z = 0x800;
         G.pEm->Pos_y = -10800;
-        G.pEm->Sc_id = EM25_SC_CEILING;
+        G.pEm->Type = EM25_SC_CEILING;
     }
-    if (G.pEm->Sc_id == EM25_SC_APPEAR0)
+    if (G.pEm->Type == EM25_SC_APPEAR0)
     {
         *(ULONG*)&G.pEm->Routine_0 = 4;
     }
-    if (G.pEm->Sc_id == EM25_SC_APPEAR1)
+    if (G.pEm->Type == EM25_SC_APPEAR1)
     {
         *(ULONG*)&G.pEm->Routine_0 = 0x104;
     }
@@ -296,9 +298,9 @@ static VOID Em25_Init(VOID)
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
     Kage_work_set(0, 0, 1300, 1400, &G.pEm->Kage, 0x808080);
     G.pEm->Life = Em_life_tbl[G.pEm->Id - 0x10][Rnd() & 0xF];
-    G.pEm->Be_flg |= 0x800;
-    G.pEm->Size = 0xCCC;
-    EM25_FREE(G.pEm)->Atck_wait = 0;
+    G.pEm->Be_flg |= 0x800;    // draw the model scaled by Size
+    G.pEm->Size = 0xCCC;    // about 0.8 (4096 = 1.0)
+    EM25_FREE(G.pEm)->at_cnt = 0;
     EM25_FREE(G.pEm)->Die_flg = 0;
     EM25_FREE(G.pEm)->Stuck_cnt = 0;
     EM25_FREE(G.pEm)->Bomb_cnt = 0;
@@ -307,6 +309,7 @@ static VOID Em25_Init(VOID)
 static VOID Em25_Move(VOID)
 {
     EM25_FREE(G.pEm)->Work0 = Sight_ck_pl();
+    // 0 or 1 ends a cycle of sight checks and updates the flag; 2 means no result this frame
     if (!((USHORT)EM25_FREE(G.pEm)->Work0 >> 1))
     {
         EM25_FREE(G.pEm)->Sight_flg &= ~EM25_SIGHT_SEE_PL;
@@ -316,17 +319,18 @@ static VOID Em25_Move(VOID)
                                             + (G.Player.Pos_z - G.pEm->Pos_z) * (G.Player.Pos_z - G.pEm->Pos_z));
     if (G.pEm->Routine_1 == 0)
     {
-        Em25_move_tbl[G.pEm->Sc_id]();
+        Em25_move_tbl[G.pEm->Type]();
     }
     Em25_mv_tbl[G.pEm->Routine_2]();
+    // Be_flg bits 29-31: the weapon aims that can hit it (Weapon_at_ck); left clear off the floor
     G.pEm->Be_flg &= 0x1FFFFFFF;
-    if (G.pEm->Sc_id < EM25_SC_CEILING || G.pEm->Sc_id == EM25_SC_WALL_FOOT)
+    if (G.pEm->Type < EM25_SC_CEILING || G.pEm->Type == EM25_SC_WALL_FOOT)
     {
         Em_atk_flg_set(4000);
     }
-    if (EM25_FREE(G.pEm)->Atck_wait)
+    if (EM25_FREE(G.pEm)->at_cnt)
     {
-        EM25_FREE(G.pEm)->Atck_wait--;
+        EM25_FREE(G.pEm)->at_cnt--;
     }
     if (EM25_FREE(G.pEm)->Sca_hit)
     {
@@ -343,15 +347,16 @@ static VOID Em25_Move_type00(VOID)
     if (EM25_FREE(G.pEm)->Pl_dist < 6000 && !(EM25_FREE(G.pEm)->Sight_flg & EM25_SIGHT_SEE_PL))
     {
         G.pEm->Routine_1 = 1;
-        *(USHORT*)&G.pEm->Routine_2 = 3;
+        *(USHORT*)&G.pEm->Routine_2 = 3;    // the move in Routine_2, with Routine_3 (its step) 0
     }
-    if (EM25_FREE(G.pEm)->Atck_wait == 0)
+    if (EM25_FREE(G.pEm)->at_cnt == 0)
     {
         if ((Rnd() & 0xFF) == 0 && (EM25_FREE(G.pEm)->Sight_flg & EM25_SIGHT_SEE_PL))
         {
             G.pEm->Routine_1 = 1;
             *(USHORT*)&G.pEm->Routine_2 = 6;
         }
+        // a larger floor number is higher
         if (EM25_FREE(G.pEm)->Pl_dist < 7000 && !Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x80)
             && G.pEm->nFloor >= G.Player.nFloor)
         {
@@ -359,6 +364,7 @@ static VOID Em25_Move_type00(VOID)
             *(USHORT*)&G.pEm->Routine_2 = 6 + (Rnd() & 1);
         }
     }
+    // Routine_2 2 of the weapon routine is the step that fires or attacks
     if (*(USHORT*)&G.Player.Routine_0 == PL_STATE_WEAPON && G.Player.Routine_2 == 2 && !(Rnd() & 1))
     {
         G.pEm->Routine_1 = 1;
@@ -390,7 +396,7 @@ static VOID Em25_Move_type01(VOID)
         G.pEm->Routine_1 = 1;
         *(USHORT*)&G.pEm->Routine_2 = 3;
     }
-    if (EM25_FREE(G.pEm)->Atck_wait == 0)
+    if (EM25_FREE(G.pEm)->at_cnt == 0)
     {
         if (EM25_FREE(G.pEm)->Pl_dist < 7500 && (EM25_FREE(G.pEm)->Sight_flg & EM25_SIGHT_SEE_PL))
         {
@@ -417,7 +423,7 @@ static VOID Em25_Move_type01(VOID)
 
 static VOID Em25_Move_type02(VOID)
 {
-    if (EM25_FREE(G.pEm)->Pl_dist < 3000 && EM25_FREE(G.pEm)->Atck_wait == 0)
+    if (EM25_FREE(G.pEm)->Pl_dist < 3000 && EM25_FREE(G.pEm)->at_cnt == 0)
     {
         G.pEm->Routine_1 = 1;
         *(USHORT*)&G.pEm->Routine_2 = 8;
@@ -461,7 +467,7 @@ static VOID Em25_Move_type07(VOID)
 
 static VOID Em25_mv00(VOID)
 {
-    Em25_mv00_tbl[G.pEm->Sc_id]();
+    Em25_mv00_tbl[G.pEm->Type]();
 }
 
 static VOID Em25_mv00_00(VOID)
@@ -510,7 +516,7 @@ static VOID Em25_mv01(VOID)
     G.pEm->Cdir_y += (EM25_FREE(G.pEm)->Sight_flg & EM25_SIGHT_SEE_PL) * Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x10);
     Em25_walk();
     G.pEm->Spd_x += 60;
-    if (G.pEm->Sc_id == EM25_SC_CEILING)
+    if (G.pEm->Type == EM25_SC_CEILING)
     {
         Add_speedXZ(0x800);
     }
@@ -522,9 +528,9 @@ static VOID Em25_mv01(VOID)
 
 static VOID Em25_walk(VOID)
 {
-    if (G.pEm->Sc_id < EM25_SC_WALL_UP)
+    if (G.pEm->Type < EM25_SC_WALL_UP)
     {
-        if ((G.pEm->Sca_info & 3) && G.pEm->Sc_id < EM25_SC_CEILING
+        if ((G.pEm->Sca_info & 3) && G.pEm->Type < EM25_SC_CEILING
             && (((((G.pEm->Sca_info & 0xF0) << 4) - G.pEm->Cdir_y) + 0x200) & 0xFFF) < 0x400)
         {
             EM25_FREE(G.pEm)->Step_up = G.pEm->Sca_info & 1;
@@ -534,10 +540,12 @@ static VOID Em25_walk(VOID)
             return;
         }
         EM25_FREE(G.pEm)->Work1 = 0;
-        if (G.pEm->Sc_id == EM25_SC_CEILING)
+        if (G.pEm->Type == EM25_SC_CEILING)
         {
-            EM25_FREE(G.pEm)->Work1 = 0x800;
+            EM25_FREE(G.pEm)->Work1 = 0x800;    // half a turn from the heading, as Em25_mv01 moves
         }
+        // pSca_hit_data is not checked for 0, which the last collision pass leaves when it hit
+        // nothing
         if ((G.pEm->pSca_hit_data->Type & 0xC)
             && (((((G.pEm->Sca_info & 0xF0) << 4) - (G.pEm->Cdir_y + EM25_FREE(G.pEm)->Work1))
                 + 0x200) & 0xFFF) < 0x400)
@@ -563,6 +571,7 @@ static VOID Em25_walk(VOID)
         G.pEm->Routine_3 = 1;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
+        // the move number scales the random part of the time; moves 0 and 1 get 80 frames more
         G.pEm->Timer0 = (Rnd() & 0x1F) * G.pEm->Routine_2 + 0x20;
         if (!(G.pEm->Routine_2 >> 1))
         {
@@ -571,6 +580,7 @@ static VOID Em25_walk(VOID)
         // fall through
     case 1:
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+        // foot 1 (part 12) gives the speed on motion frames 1-8, foot 0 (part 4) on the others
         if (G.pEm->Move_cnt != 0 && G.pEm->Move_cnt < 9)
         {
             Em25_Foot_spd_set(1, G.pEm->Size);
@@ -584,7 +594,7 @@ static VOID Em25_walk(VOID)
         {
             *(USHORT*)&G.pEm->Routine_0 = 1;
             *(USHORT*)&G.pEm->Routine_2 = 0;
-            if (G.pEm->Sc_id >= EM25_SC_WALL_UP && G.pEm->Sc_id < EM25_SC_WALL_FOOT)
+            if (G.pEm->Type >= EM25_SC_WALL_UP && G.pEm->Type < EM25_SC_WALL_FOOT)
             {
                 *(USHORT*)&G.pEm->Routine_2 = 13;
             }
@@ -612,6 +622,7 @@ static VOID Em25_mv02(VOID)
     case 1:
         G.pEm->Cdir_y += EM25_FREE(G.pEm)->Turn;
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+        // with a negative Turn, Goto00_ck never returns 0, so only the timer ends that turn
         if ((EM25_FREE(G.pEm)->Sight_flg & EM25_SIGHT_SEE_PL)
             && !Goto00_ck((VECTOR*)&G.Player.Pos_x, EM25_FREE(G.pEm)->Turn))
         {
@@ -684,7 +695,7 @@ static VOID Em25_mv06(VOID)
 {
     SHORT turn;    // turn toward the wall
 
-    if (G.pEm->Sc_id < EM25_SC_CEILING)
+    if (G.pEm->Type < EM25_SC_CEILING)
     {
         if ((G.pEm->Sca_info & 3)
             && (((((G.pEm->Sca_info & 0xF0) << 4) - G.pEm->Cdir_y) + 0x200) & 0xFFF) < 0x400)
@@ -713,6 +724,8 @@ static VOID Em25_mv06(VOID)
             return;
         }
     }
+    // steps: 0-1 motion 8; 2-3 turn to the player, on a timer of 20-51; 4-5 run, on a timer of
+    // 10-41; 6-7 motion 9; 8 end
     switch (G.pEm->Routine_3)
     {
     case 0:
@@ -756,6 +769,7 @@ static VOID Em25_mv06(VOID)
         G.pEm->Cdir_y += Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x10);
         G.pEm->Spd_x = 300;
         Add_speedXZ(0);
+        // the run also ends when the player is more than 0x200 (45 degrees) off the heading
         if (G.pEm->Timer0-- == 0 || Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x200))
         {
             G.pEm->Routine_3 = 6;
@@ -765,6 +779,7 @@ static VOID Em25_mv06(VOID)
             G.pEm->Routine_3 = 6;
             Snd_se_enem(2);
             G.Player.Routine_0 = 2;
+            // damage routine 3 when the player faces within a quarter turn of this heading, else 2
             G.Player.Routine_1 = Cdir_ck((ENEMY_WORK*)&G.Player) + 2;
             G.Player.Routine_2 = 0;
             G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
@@ -791,8 +806,8 @@ static VOID Em25_mv06(VOID)
     case 8:
         G.pEm->Routine_1 = 0;
         *(USHORT*)&G.pEm->Routine_2 = 0;
-        EM25_FREE(G.pEm)->Atck_wait = 15;
-        G.pEm->Sc_id = EM25_SC_FLOOR;
+        EM25_FREE(G.pEm)->at_cnt = 15;
+        G.pEm->Type = EM25_SC_FLOOR;
         break;
     }
 }
@@ -815,7 +830,7 @@ static VOID Em25_mv07(VOID)
     case 2:
         *(USHORT*)&G.pEm->Routine_0 = 1;
         *(USHORT*)&G.pEm->Routine_2 = 11;
-        EM25_FREE(G.pEm)->Atck_wait = 15;
+        EM25_FREE(G.pEm)->at_cnt = 15;
         break;
     }
 }
@@ -832,8 +847,10 @@ static VOID Em25_mv08(VOID)
         G.pEm->Timer0 = 0;
         // fall through
     case 1:
-        // falls by 8 times the square of the frames fallen before this one, which Timer0 counts
+        // this frame's drop is 8 times the square of Timer0, the frames fallen before it
         G.pEm->Pos_y += G.pEm->Timer0 * G.pEm->Timer0++ * 8;
+        // rolls upright, 0x155 (about 30 degrees) a frame, from the negative Cdir_z that Em25_mv0c
+        // leaves on the ceiling. From the positive 0x800 of Em25_Init, one step ends the roll
         G.pEm->Cdir_z += 0x155;
         if (G.pEm->Cdir_z >= 0)
         {
@@ -867,7 +884,7 @@ static VOID Em25_mv08(VOID)
         G.pEm->Hokan_flg = 0;
         G.pEm->Move_no = 7;
         Snd_se_enem(6);
-        G.pEm->Sc_id = Rnd() & 1;    // EM25_SC_FLOOR or EM25_SC_FLOOR2
+        G.pEm->Type = Rnd() & 1;    // EM25_SC_FLOOR or EM25_SC_FLOOR2
         // fall through
     case 3:
         G.pEm->Routine_3 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
@@ -911,6 +928,7 @@ static VOID Em25_mv09(VOID)
         G.pEm->Cdir_y = (G.pEm->unk09F & 0xF0) << 4;
         // fall through
     case 3:
+        // part-way through the motion the ground, and the shadow with it, moves to the new floor
         if (!EM25_FREE(G.pEm)->Step_up && G.pEm->Move_cnt == 21)
         {
             G.pEm->Kage.unk00 = 2700;
@@ -923,6 +941,8 @@ static VOID Em25_mv09(VOID)
         }
         if (Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200))
         {
+            // moves the work to where the motion ended: a floor down or up and 3000 or 2800 forward.
+            // Old_x, Old_y and Old_z follow, so the collision pass sees no movement
             G.pEm->nFloor -= 1;
             G.pEm->Pos_y += 1800;
             G.pEm->Spd_x = 3000;
@@ -996,7 +1016,7 @@ static VOID Em25_mv0c(VOID)
         // fall through
     case 1:
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
-        if (G.pEm->Sc_id == EM25_SC_CEILING)
+        if (G.pEm->Type == EM25_SC_CEILING)
         {
             turn = Goto01_ck((((SCHAR)G.pEm->unk09F & 0xF0) << 4) + 0x800, 0x10);
         }
@@ -1011,6 +1031,7 @@ static VOID Em25_mv0c(VOID)
         }
         break;
     case 2:
+        // with both bits set Weapon_at_ck passes over it
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY | DAMAGE_FLG_REHIT;
         G.pEm->Routine_3 = 3;
         G.pEm->Move_no = 13;
@@ -1020,7 +1041,7 @@ static VOID Em25_mv0c(VOID)
         // fall through
     case 3:
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
-        switch (G.pEm->Sc_id)
+        switch (G.pEm->Type)
         {
         case EM25_SC_FLOOR:
         case EM25_SC_FLOOR2:
@@ -1048,20 +1069,23 @@ static VOID Em25_mv0c(VOID)
         }
         break;
     case 4:
-        switch (G.pEm->Sc_id)
+        // onto the new surface: the work moves 1488 and rolls a quarter turn about z. For the
+        // horizontal moves the heading's quarter picks the axis: 0 is +x, 0x400 -z, 0x800 -x and
+        // 0xC00 +z; off a wall onto the ceiling it moves backward, onto the floor forward
+        switch (G.pEm->Type)
         {
         case EM25_SC_FLOOR:
         case EM25_SC_FLOOR2:
-            G.pEm->Sc_id = EM25_SC_WALL_UP;
+            G.pEm->Type = EM25_SC_WALL_UP;
             G.pEm->Pos_y -= 1488;
             break;
         case EM25_SC_CEILING:
-            G.pEm->Sc_id = EM25_SC_WALL_DOWN;
+            G.pEm->Type = EM25_SC_WALL_DOWN;
             G.pEm->Pos_y += 1488;
             break;
         case EM25_SC_WALL_UP:
             G.pEm->pAt_size = Em25_at_size_tbl[0];
-            G.pEm->Sc_id = EM25_SC_CEILING;
+            G.pEm->Type = EM25_SC_CEILING;
             G.pEm->Pos_y = -10800;
             switch ((G.pEm->Cdir_y & 0xC00) >> 10)
             {
@@ -1078,11 +1102,11 @@ static VOID Em25_mv0c(VOID)
                 G.pEm->Pos_z -= 1488;
                 break;
             }
-            EM25_FREE(G.pEm)->Atck_wait = 60;
+            EM25_FREE(G.pEm)->at_cnt = 60;
             break;
         case EM25_SC_WALL_DOWN:
             G.pEm->pAt_size = Em25_at_size_tbl[0];
-            G.pEm->Sc_id = EM25_SC_WALL_FOOT;
+            G.pEm->Type = EM25_SC_WALL_FOOT;
             G.pEm->Pos_y = G.pEm->Ground;
             switch ((G.pEm->Cdir_y & 0xC00) >> 10)
             {
@@ -1111,7 +1135,7 @@ static VOID Em25_mv0c(VOID)
         G.pEm->Move_no = 0;
         G.pEm->Move_cnt = 0;
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
-        switch (G.pEm->Sc_id)
+        switch (G.pEm->Type)
         {
         case EM25_SC_FLOOR:
         case EM25_SC_FLOOR2:
@@ -1134,7 +1158,7 @@ static VOID Em25_mv0d(VOID)
 {
     G.pEm->Move_no = 2;
     Em25_walk();
-    if (G.pEm->Sc_id == EM25_SC_WALL_UP)
+    if (G.pEm->Type == EM25_SC_WALL_UP)
     {
         G.pEm->Pos_y -= 100 + (Rnd() & 0xF);
         if (G.pEm->Pos_y < -9000)
@@ -1144,7 +1168,7 @@ static VOID Em25_mv0d(VOID)
             G.pEm->Routine_3 = 2;
         }
     }
-    if (G.pEm->Sc_id == EM25_SC_WALL_DOWN)
+    if (G.pEm->Type == EM25_SC_WALL_DOWN)
     {
         G.pEm->Pos_y += 100 + (Rnd() & 0xF);
         if (G.pEm->Pos_y > G.pEm->Ground - 1800)
@@ -1185,6 +1209,7 @@ static VOID Em25_Foot_spd_set(UCHAR Foot_no, LONG Scale)
         G.pEm->Spd_x = 0;
         return;
     }
+    // m goes on from part 0 through the part before the foot to the foot
     for (i = 2; i; i--)
     {
         CompM(&m, &(parts - i + 1)->M, &m);
@@ -1224,6 +1249,7 @@ static VOID Em25_dm00(VOID)
         Snd_se_enem(2);
         if (G.pEm->Damage_flg & DAMAGE_FLG_HEAVY)
         {
+            // Work0 the entry picked, Work1 set when its part is already recorded
             EM25_FREE(G.pEm)->Work0 = Rnd() & 7;
             EM25_FREE(G.pEm)->Work2 = 8;
             EM25_FREE(G.pEm)->Work1 = 0;
@@ -1238,6 +1264,8 @@ static VOID Em25_dm00(VOID)
             {
                 Em25_bombed_parts[EM25_FREE(G.pEm)->Bomb_cnt] = Em25_bomb_parts_tbl[EM25_FREE(G.pEm)->Work0];
                 parts = &G.pEm->pSin_parts_ptr[Em25_bomb_parts_tbl[EM25_FREE(G.pEm)->Work0]];
+                // 0x4A: drawn blown apart (8), world matrix kept (0x40), and bit 1. It starts up at
+                // 50 a frame and gains 3 a frame downward (Parts_bomb)
                 parts->Be_flg |= 0x4A;
                 parts->Poly_rgb = EM25_BOMB_RGB;
                 parts->Free.Bomb.unk00 = 0;
@@ -1272,7 +1300,7 @@ static VOID Em25_dm00(VOID)
         break;
     case 2:
         *(USHORT*)&G.pEm->Routine_0 = 1;
-        G.pEm->Routine_2 = (G.pEm->Sc_id & 1) + 3;
+        G.pEm->Routine_2 = (G.pEm->Type & 1) + 3;
         G.pEm->Routine_3 = 0;
         G.pEm->Dest_x = G.Player.Pos_x;
         G.pEm->Dest_z = G.Player.Pos_z;
@@ -1341,8 +1369,12 @@ static VOID Em25_die00(VOID)
         EM25_FREE(G.pEm)->Work0 = 9;
         while (--EM25_FREE(G.pEm)->Work0)    // pairs 8 to 1: parts 17 and 18 down to 3 and 4
         {
+            // only a pair still whole (first part drawn, world matrix not kept) starts to fall
             if ((EM25_LOOP_PART(parts, 1).Be_flg & 0x41) == 1)
             {
+                // 0x1062: falling (0x20), world matrix kept (0x40), lit from its own position
+                // (0x1000), and bit 1. Parts_down adds Timer1 to Spd_y each frame and turns the
+                // part about z by unk82, which unk76 steps toward 0
                 EM25_LOOP_PART(parts, 1).Be_flg |= 0x1062;
                 EM25_LOOP_PART(parts, 2).Be_flg |= 0x1062;
                 EM25_LOOP_PART(parts, 1).Timer1 = 20;
@@ -1399,6 +1431,7 @@ static VOID Em25_die01(VOID)
     }
     if (G.pEm->Routine_3 == 1 || G.pEm->Routine_3 == 3)
     {
+        // steps 0 and 2 clear Damage_flg, so BUSY here means the body was hit again
         if (G.pEm->Damage_flg & DAMAGE_FLG_BUSY)
         {
             if (G.pEm->Damage_flg & DAMAGE_FLG_HEAVY)
@@ -1446,7 +1479,7 @@ static VOID Em25_die01(VOID)
                         EM25_LOOP_PART(parts, 2).Spd_z = 0;
                     }
                 }
-                G.pEm->Routine_1 = 7;
+                G.pEm->Routine_1 = 7;    // Em25_die_tbl[7] is Em25_die00
                 G.pEm->Routine_3 = 2;
                 return;
             }
@@ -1487,7 +1520,7 @@ static VOID Em25_die01(VOID)
         break;
     case 4:
         Snd_se_enem(7);
-        *(ULONG*)&G.pEm->Routine_0 = 0x03000007;
+        *(ULONG*)&G.pEm->Routine_0 = 0x03000007;    // Routine_0 7, Routine_3 3
         break;
     case 5:
         pEm = G.pEm;
@@ -1513,9 +1546,9 @@ static VOID Em25_Scenario(VOID)
 
 static VOID Em25_sce00(VOID)
 {
-    if (G.pEm->Sc_id != EM25_SC_APPEAR0)
+    if (G.pEm->Type != EM25_SC_APPEAR0)
     {
-        G.pEm->Sc_id = EM25_SC_FLOOR;
+        G.pEm->Type = EM25_SC_FLOOR;
         EM25_FREE(G.pEm)->Step_up = 0;
         G.pEm->unk09F = 0;
         *(USHORT*)&G.pEm->Routine_0 = 0x101;
@@ -1525,10 +1558,12 @@ static VOID Em25_sce00(VOID)
 
 static VOID Em25_sce01(VOID)
 {
+    // steps: 0 wait; 1 crawl forward; 2 tip over the edge; 3-4 climb down the wall; 5-6 motion 13
+    // onto the floor; 7-8 end there
     switch (G.pEm->Routine_3)
     {
     case 0:
-        if (G.pEm->Sc_id == EM25_SC_APPEAR1)
+        if (G.pEm->Type == EM25_SC_APPEAR1)
         {
             break;
         }
@@ -1594,10 +1629,11 @@ static VOID Em25_sce01(VOID)
     case 7:
         G.pEm->Routine_3 = 8;
         G.pEm->Hokan_flg = 0;
+        // onto the floor as in step 4 of Em25_mv0c
         G.pEm->Cdir_z -= 0x400;
         G.pEm->pAt_size = Em25_at_size_tbl[0];
         G.pEm->nFloor = 0;
-        G.pEm->Sc_id = EM25_SC_WALL_FOOT;
+        G.pEm->Type = EM25_SC_WALL_FOOT;
         G.pEm->Pos_y = G.pEm->Ground;
         switch ((G.pEm->Cdir_y & 0xC00) >> 10)
         {

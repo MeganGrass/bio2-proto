@@ -12,6 +12,11 @@
 #include "STATUS.H"
 #include "ST_SUB04.H"
 
+// mix entries { Object_item_id, Result_item, Mix_type, Mixed_pix_no }: the other item that an item
+// mixes with, the id that results, the way of mixing (Mix_item) and the result's picture in
+// MIXITEM.PIX, counted from 1 (0 = none). The comment at a definition gives the item whose entries
+// they are
+
 ITEM_MIX_DATA Mix_nodata = { 0x00, 0x00, 0x00, 0x00 };  // all-zero entry of the items with no combinations
 
 ITEM_MIX_DATA Mix_item_03 = { 0x15, 0x03, 0x02, 0x00 };  // item 0x03
@@ -44,7 +49,8 @@ ITEM_MIX_DATA Mix_unused[7] =
     { 0x0B, 0x0B, 0x02, 0x00 } // 6 //
 };
 
-// item 0x15
+// item 0x15. Entry 4 repeats entry 2, and no entry names item 0x06, whose own entry names this
+// item
 ITEM_MIX_DATA Mix_item_15[7] =
 {
     { 0x15, 0x15, 0x05, 0x00 }, // 0 //
@@ -177,7 +183,10 @@ ITEM_MIX_DATA Mix_item_29[2] =
     { 0x24, 0x2C, 0x01, 0x06 } // 1 //
 };
 
-// per item id: { Item_max, unk01, Item_mix_data, Color, Item_mix_num, unk0A }
+// per item id: { Item_max, unk01, Item_mix_data, Item_num_col, Item_mix_num,
+//     unk0A }. Id 0 is the empty slot. Ids below 0x15 are equipped as weapons (St_combine_check);
+// a count is drawn only for ids below 0x22 (St_disp_num). For a weapon that is reloaded, the
+// first mix entry names its ammunition (Tama_reload)
 ITEM_DATA Item_data_tbl[72] =
 {
     { 0x00, { 0x00, 0x00, 0x00 }, &Mix_nodata, 0x00, 0x00, { 0x00, 0x00 } }, // 0 //
@@ -286,7 +295,9 @@ ST_SPRT_DATA St_sprt_frame[26] =
     { 304,   8,  16, 224, 240,  16 } // 25 //
 };
 
-// groups 1, 13 and 20: the item list
+// groups 1, 13 and 20: the item list. St_disp_sprt adapts it to 8 or 10 slots: record 1, the
+// bottom piece, takes a y position and a texture v that depend on the number, and the records
+// from 7 (10 slots) or 10 (8 slots) on are moved down by 0, 8, 16 and so on lines in turn
 ST_SPRT_DATA St_sprt_item_list[15] =
 {
     {   0,   8,  88,  40, 136, 168 }, // 0 //
@@ -312,14 +323,15 @@ ST_SPRT_DATA St_sprt_life_panel[1] =
     {   0,   8, 112,  72, 128,   0 } // 0 //
 };
 
-// group 2: the player's condition
+// group 2: the player's condition. Record 0 takes its V and CLUT from Life_status_ck; record 1
+// pulses with St.bright
 ST_SPRT_DATA St_sprt_life[2] =
 {
     {  36,  58,  56,  16,  16,  48 }, // 0 //
     {  12,  26,  32,   8,  88, 104 } // 1 //
 };
 
-// group 3: the face panel
+// group 3: the face panel. Records 4 to 8 are its lower part, offset in y by St.face_y
 ST_SPRT_DATA St_sprt_face[9] =
 {
     {   0,   0,  88,   8,  16,  24 }, // 0 //
@@ -339,7 +351,9 @@ ST_SPRT_DATA St_sprt_wall[1] =
     {   0,   0, 112,   8,  16,  16 } // 0 //
 };
 
-// group 6: the command menu; X and Y are also the menu cursor's positions
+// group 6: the command menu; X and Y of records 0 to 4 are also the menu cursors' positions, by
+// St.Mcursol0 or Mcursol1: top, left, bottom, right and centre. Record 9 is not drawn while
+// Mcursol0 is 1, record 10 while it is 3
 ST_SPRT_DATA St_cursor_pos[13] =
 {
     {   0,   0,  32,  16,  16, 128 }, // 0 //
@@ -357,7 +371,8 @@ ST_SPRT_DATA St_cursor_pos[13] =
     {  64,   0,  24,  48, 112, 128 } // 12 //
 };
 
-// group 7: the item command window. The group's count is 13, so it also takes the
+// group 7: the item command window. St_disp_sprt changes the picture of record 0, its top entry,
+// for a weapon, another item and the equipped one. The group's count is 13, so it also takes the
 // two records of St_sprt_menu_cursor, which follows
 ST_SPRT_DATA St_sprt_item_cmd[11] =
 {
@@ -374,14 +389,18 @@ ST_SPRT_DATA St_sprt_item_cmd[11] =
     {  64,   0,   8,  48, 232, 176 } // 10 //
 };
 
-// groups 5, 15 and 21: the menu cursor
+// groups 5, 15 and 21: the menu cursor; in group 5 the second sprite is the cursor of the item
+// command window
 ST_SPRT_DATA St_sprt_menu_cursor[2] =
 {
     {   0,  16,  32,  16,  96, 240 }, // 0 //
     {   0,  16,  32,  16,  96, 240 } // 1 //
 };
 
-// groups 8, 17 and 23: the item cursor's pieces, 8 for each St_disp_sprt offset
+// groups 8, 17 and 23: the item cursor's pieces, in sets of 8: records 0-7 for a single width
+// item, 8-15 with the cursor on the left half of a double width one and 16-23 on the right half.
+// Sizes and texture come from records 0-7; of the other sets St_disp_sprt uses X and Y. Group 23
+// always uses set 0
 ST_SPRT_DATA St_cursor_ofs0[24] =
 {
     {   0,   0,  16,  32,  72,  48 }, // 0 //
@@ -410,7 +429,8 @@ ST_SPRT_DATA St_cursor_ofs0[24] =
     {  16,   0,   8,  32,  88,  48 } // 23 //
 };
 
-// groups 9, 18 and 24: the second item cursor's pieces, 2 for each offset
+// groups 9, 18 and 24: the second item cursor's pieces, a top left and a bottom right one, in
+// sets of 2 in the same order as the sets of St_cursor_ofs0. Group 24 always uses set 0
 ST_SPRT_DATA St_cursor_ofs1[6] =
 {
     {   0,   0,  16,  16,  72,  80 }, // 0 //
@@ -421,7 +441,8 @@ ST_SPRT_DATA St_cursor_ofs1[6] =
     {  24,  16,  16,  16,  72,  96 } // 5 //
 };
 
-// group 11
+// group 11: near the left, right, top and bottom of the screen, drawn while the item screen shows
+// the map
 ST_SPRT_DATA St_sprt_group11[4] =
 {
     {  16, 120,  16,  16, 112,  56 }, // 0 //
@@ -452,7 +473,7 @@ ST_SPRT_DATA St_sprt_map_menu[11] =
     {  64,   0,   8,  48, 232, 176 } // 10 //
 };
 
-// group 22: the map hint screen's menu. The group's count is 13, so the last two
+// group 22: the unused map hint screen's menu. The group's count is 13, so the last two
 // sprites are built from the first 24 bytes of St_ecg_wave0, which follows
 ST_SPRT_DATA St_sprt_hint_menu[11] =
 {
@@ -469,7 +490,12 @@ ST_SPRT_DATA St_sprt_hint_menu[11] =
     {  64,   0,   8,  48, 232, 176 } // 10 //
 };
 
-// life gauge wave 0: { y, height } of each trace line
+// life gauge waves: { y, height } of each trace line, one entry per screen column. St_disp_ecg
+// draws up to 32 vertical lines, from entry St.Ecg_x (the newest) back to entry St.Ecg_x - 31:
+// entry n is at x = St.Status_pos_x + n - 19 and runs from y to y + height below
+// St.Status_pos_y. Only entries 32 to 108 are drawn
+
+// life gauge wave 0
 SHORT St_ecg_wave0[110][2] =
 {
     { 47,  0 }, // 0 //
@@ -584,7 +610,7 @@ SHORT St_ecg_wave0[110][2] =
     { 47,  0 } // 109 //
 };
 
-// life gauge wave 1: { y, height } of each trace line
+// life gauge wave 1
 SHORT St_ecg_wave1[110][2] =
 {
     { 47,  0 }, // 0 //
@@ -699,7 +725,7 @@ SHORT St_ecg_wave1[110][2] =
     { 47,  0 } // 109 //
 };
 
-// life gauge wave 2: { y, height } of each trace line
+// life gauge wave 2
 SHORT St_ecg_wave2[130][2] =
 {
     { 47,  0 }, // 0 //
@@ -834,7 +860,7 @@ SHORT St_ecg_wave2[130][2] =
     { 47,  0 } // 129 //
 };
 
-// life gauge wave 3: { y, height } of each trace line
+// life gauge wave 3
 SHORT St_ecg_wave3[110][2] =
 {
     { 47,  0 }, // 0 //
@@ -949,7 +975,7 @@ SHORT St_ecg_wave3[110][2] =
     { 47,  0 } // 109 //
 };
 
-// life gauge wave 4: { y, height } of each trace line
+// life gauge wave 4
 SHORT St_ecg_wave4[110][2] =
 {
     { 47,  0 }, // 0 //
@@ -1064,7 +1090,7 @@ SHORT St_ecg_wave4[110][2] =
     { 47,  0 } // 109 //
 };
 
-// life gauge wave 5: { y, height } of each trace line
+// life gauge wave 5
 SHORT St_ecg_wave5[110][2] =
 {
     { 47,  0 }, // 0 //
@@ -1179,7 +1205,8 @@ SHORT St_ecg_wave5[110][2] =
     { 47,  0 } // 109 //
 };
 
-// the wave of each condition (St_disp_ecg)
+// the wave of each condition (St_disp_ecg). Life_status_ck gives 0 (life 80 or more), 1 (20 or
+// more), 2 (less) or 3 (poisoned); it never gives 4 or 5
 SHORT* St_ecg_wave_tbl[6] =
 {
     &St_ecg_wave0[0][0], // 0 //
@@ -1190,7 +1217,8 @@ SHORT* St_ecg_wave_tbl[6] =
     &St_ecg_wave5[0][0] // 5 //
 };
 
-// per condition: r, g, b, and which of them fade along the wave
+// per condition: r, g, b, and which of them fade along the wave (bit 0 r, bit 1 g, bit 2 b). A
+// fading value loses 8 for each line behind the newest one and wraps around in its byte
 UCHAR St_ecg_color_tbl[6][4] =
 {
     { 0x20, 0xFF, 0x20, 0x02 }, // 0 //
@@ -1201,7 +1229,9 @@ UCHAR St_ecg_color_tbl[6][4] =
     { 0x20, 0x20, 0x20, 0x07 } // 5 //
 };
 
-// picture position of each item slot in the texture page
+// { u, v } of the 40 x 30 item picture cells in the texture page: 0-9 the item slots, 10 the face
+// panel's sprite (also the large picture sprites at set-up), 11 the empty cell that Pix_clear
+// copies
 USHORT St_item_uv[12][2] =
 {
     {   0,   0 }, // 0 //
@@ -1218,7 +1248,8 @@ USHORT St_item_uv[12][2] =
     {  80,  90 } // 11 //
 };
 
-// screen position of each item slot, relative to St.items_x/y
+// screen position of each item slot, relative to St.Itemlist_pos_x/y; entry 10 is the item
+// cursor's position 10, on the face panel's sprite where it is while an item is equipped
 SHORT St_item_pos[11][2] =
 {
     {   4,  32 }, // 0 //
@@ -1425,7 +1456,7 @@ ST_SPRT_DATA St_map_floor_sprt13[1] =
     { 120,  60,  64,  24, 128,  16 } // 0 //
 };
 
-// map sprites by floor: { Num, unk02, pData }
+// map sprites by floor (St.Map_no): { Num, unk02, pMap_data }
 ST_MAP_FLOOR St_map_floor_tbl[14] =
 {
     {  7, 0, St_map_floor_sprt00 }, // 0 //
@@ -1444,7 +1475,13 @@ ST_MAP_FLOOR St_map_floor_tbl[14] =
     {  1, 0, St_map_floor_sprt13 } // 13 //
 };
 
-// player marker placement by map: { X, Y, Scale_x, Scale_z }
+// player marker placement by room (St.map_room_no): { X, Y, Scale_x, Scale_z }.
+// St_disp_map_marker puts the marker at
+//     x = X + (player x + 32000) * Scale_x / 2^20
+//     y = Y - (player z + 32000) * Scale_z / 2^20
+// each quotient rounded to a whole number. St_init_map_sprt places it with another formula, which
+// divides (position + 25000) by the scale. With { 0, 0, 1, 1 } the first formula gives about
+// (0, 0), the top left corner
 ST_MAP_POS St_map_pos_tbl[106] =
 {
     {   0,   0,    1,    1 }, // 0 //

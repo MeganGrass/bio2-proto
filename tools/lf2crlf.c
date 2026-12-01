@@ -11,6 +11,8 @@
 /*
     Copies a text file, converting every bare LF to CRLF (an LF that already follows a CR is left alone).
 
+    The build runs it on the hand-written .S files, which are LF: ASPSX rejects a bare LF.
+
     usage: lf2crlf IN OUT
 */
 #include <stdio.h>

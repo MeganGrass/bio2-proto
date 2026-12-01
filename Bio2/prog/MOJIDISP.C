@@ -20,7 +20,7 @@
 // globals without an initialiser
 MOJIDISP Moji;              // text queue and message state
 
-// message table 0 (Mess_set), one message per line
+// message table 0 (Mess_set), one message per line, in message codes (MOJIDISP.H)
 UCHAR mess_tbl_data[166] =
 {
     0x05, 0x01, 0x06, 0x00, 0x05, 0x00, 0x83, 0x0A, 0x52, 0x7E, 0x75, 0x63, 0x5C, 0x1B, 0x03, 0x02, 0xF9, 0x00, 0x01, 0x00,    // 0 //
@@ -68,7 +68,7 @@ USHORT mess_sub_ofs[6] =
     0x0061     // 5 //
 };
 
-// item name strings, one name per line
+// item name strings in message codes, one per line in item id order, each ending with 7
 UCHAR namelist_data[615] =
 {
     0x07,    // 0 //
@@ -222,7 +222,8 @@ USHORT namelist_ofs[72] =
     0x025F     // 71 //
 };
 
-// third message table (the option screen's action names among them)
+// third message table: strings of the option screen, which CONFIG draws with Mess_print. The action
+// names that it picks by action number are among them; 12 and 13 are STEREO and MONO
 UCHAR mess_C00_data[120] =
 {
     0x0A, 0x77, 0x0A, 0x48, 0x01, 0x00,    // 0 //
@@ -284,9 +285,9 @@ VOID Print8(ULONG xy, ULONG c, UCHAR* pPtr, LONG p)
     UCHAR* pDigit;                  // digit characters in use (upper or lower case)
     LONG Sign;                      // -1 while printing a negative %d
     LONG Keta;                      // number of decimal digits
-    LONG i;                         // divisor of the highest digit, then a bit position
+    LONG i;                         // %d: place value of the next digit; %x: the digit's shift
     LONG Pad;                       // leading characters needed to fill the width
-    UCHAR* pEnd;                    // one past the last usable byte of the queue
+    UCHAR* pEnd;                    // end of the room for text: the queue's last byte is for the 0
     INT q;                          // the next decimal digit
 
     if (*pPtr)
@@ -294,6 +295,7 @@ VOID Print8(ULONG xy, ULONG c, UCHAR* pPtr, LONG p)
         pOut = Moji.pBuff_ptr;
         if (pOut < Moji.Moji_buff + 0xF9)
         {
+            // the packet header: x, y, attribute
             *(USHORT*)pOut = xy;
             pOut += 2;
             *(USHORT*)pOut = xy >> 16;
@@ -307,7 +309,7 @@ VOID Print8(ULONG xy, ULONG c, UCHAR* pPtr, LONG p)
             {
                 if (*pPtr == '%')
                 {
-                    c = 0;
+                    c = 0;          // from here c is the conversion's width, 0 for none
                     pPtr++;
                     while (*pPtr >= '0' && *pPtr <= '9')
                     {
@@ -352,10 +354,12 @@ VOID Print8(ULONG xy, ULONG c, UCHAR* pPtr, LONG p)
                             Pad = c - Keta;
                             if (Sign == -1)
                             {
+                                // the '-' already written takes one of the width
                                 Pad--;
                                 c--;
                                 while (Pad > 0)
                                 {
+                                    // move the '-' one place right, leaving a space
                                     *pOut = '-';
                                     pOut[-1] = ' ';
                                     pOut++;
@@ -380,6 +384,8 @@ VOID Print8(ULONG xy, ULONG c, UCHAR* pPtr, LONG p)
                                     c--;
                                 }
                             }
+                            // the rest of the width is filled with digits from the leading one;
+                            // p and q carry the number's sign, which Sign takes off each digit
                             while (c)
                             {
                                 q = p / i;
@@ -416,6 +422,7 @@ VOID Print8(ULONG xy, ULONG c, UCHAR* pPtr, LONG p)
                     case 'X':
                         if (c == 0)
                         {
+                            // count the hex digits the value needs
                             c = 1;
                             if (p & ~0xF)
                             {
@@ -439,6 +446,7 @@ VOID Print8(ULONG xy, ULONG c, UCHAR* pPtr, LONG p)
                     case 'b':
                         if (c == 0)
                         {
+                            // count the bits the value needs
                             c = 1;
                             if (p & ~1)
                             {
@@ -447,7 +455,7 @@ VOID Print8(ULONG xy, ULONG c, UCHAR* pPtr, LONG p)
                                 } while (((ULONG)p >> c++) & ~1);
                             }
                         }
-                        c--;
+                        c--;        // now the number of the highest bit to print
                         do
                         {
                             *pOut++ = pDigit[(p & (1 << c)) != 0];
@@ -479,6 +487,7 @@ VOID Print8(ULONG xy, ULONG c, UCHAR* pPtr, LONG p)
 
 print_end:
             *pOut = 0;
+            // the next even address after the 0
             Moji.pBuff_ptr = (UCHAR*)(((ULONG)pOut + 2) >> 1 << 1);
         }
     }
@@ -498,6 +507,7 @@ LONG Mess_set(ULONG Pos_xy, USHORT Attr, ULONG Mess_no, ULONG Stop_data)
     Moji.Stop_keep = G.Stop_flg;
     G.Stop_flg |= Stop_data;
 
+    // the preset forms set Mess_type to 0x80, so KEY_CONFIRM speeds them up
     switch (Attr & 0x300)
     {
     case 0x100:
@@ -516,6 +526,7 @@ LONG Mess_set(ULONG Pos_xy, USHORT Attr, ULONG Mess_no, ULONG Stop_data)
         Moji.Pos_x_def = 0x22;
         Moji.Pos_y_def = 0xB4;
         Moji.Mess_type = 0x80;
+        // the room's messages start with a table of their halfword offsets from its own start
         Moji.Mess_top = G.pRoom->pMessage;
         Moji.Mess_top += *(USHORT*)(Moji.Mess_top + (Mess_no << 1));
         break;
@@ -559,7 +570,7 @@ VOID Moji_trans_main(VOID)
 VOID Mess_disp(VOID)
 {
     UCHAR* pMp;                     // read position in the message text
-    ULONG fast;                     // 1 when Main.Vloop is 0; doubles the message frame counts
+    ULONG fast;                     // 1 when Main.Vloop (the VSync argument) is 0: frame counts double
     LONG n;                         // characters still to be revealed after the next one
 
     pMp = Moji.Mess_end;
@@ -568,13 +579,19 @@ VOID Mess_disp(VOID)
     switch (Moji.Mess_r_no0)
     {
     case 0:
+        // start: 2 frames per step. This frame counts toward the first step, which is therefore due
+        // at once, or on the next frame when frame counts double
         Moji.Mess_r_no0 = 1;
         Moji.Mess_time = 1 << fast;
         Moji.Mess_wait = 2 << fast;
         pMp = Moji.Mess_top;
         Moji.Mcol_init = 0;
         Moji.Mcol_next = 0;
+        // fall through
     case 1:
+        // reveal text. A step that comes due reveals one character. If Mess_type is not 0, holding
+        // KEY_CONFIRM takes 3 more off the step each frame and can make it reveal two (n = 2,
+        // decremented below)
         n = 1;
         Moji.Mess_time--;
         if (Moji.Mess_type)
@@ -598,11 +615,12 @@ VOID Mess_disp(VOID)
         }
 text:
         n--;
+        // obey control codes up to the next character (0 or 0x0C-0xF7)
         while (*pMp != 0 && !(*pMp >= 0xC && *pMp < 0xF8))
         {
             switch (*pMp)
             {
-            case 1:
+            case 1:                 // end
                 pMp++;
                 if (*pMp)
                 {
@@ -610,7 +628,7 @@ text:
                 }
                 Moji.Mess_r_no0 = 5;
                 goto render;
-            case 2:
+            case 2:                 // page break
                 pMp++;
                 if (*pMp)
                 {
@@ -623,13 +641,16 @@ text:
                 }
                 pMp++;
                 goto render;
-            case 3:
+            case 3:                 // yes/no question; pMp stays on the code (Mess_branch_exec)
                 Moji.Mess_r_no0 = 4;
                 goto render;
-            case 4:
+            case 4:                 // speed
                 pMp++;
                 if (*pMp == 0)
                 {
+                    // 4, 0: jump past the next 4, so that the text up to it appears in this
+                    // step, and take the speed after it. Codes in that text are not obeyed;
+                    // the extra increment steps over the argument of codes 5, 6 and 9-11
                     pMp++;
                     while (*pMp != 4)
                     {
@@ -649,12 +670,12 @@ text:
                 Moji.Mess_wait = *pMp << fast;
                 pMp++;
                 break;
-            case 5:
+            case 5:                 // colour; mess_trans applies it
                 pMp++;
                 Moji.Mcol_next = *pMp;
                 pMp++;
                 break;
-            case 6:
+            case 6:                 // item name: go on in the name string
                 Moji.Mess_svp = pMp;
                 {
                     ULONG Item_id;  // id of the item whose name is spliced in
@@ -671,13 +692,13 @@ text:
                     pMp = name_ptr_set(Item_id);
                 }
                 break;
-            case 7:
+            case 7:                 // end of the name: back past the 6 and its argument
                 pMp = Moji.Mess_svp + 2;
                 break;
-            case 8:
+            case 8:                 // second line
                 pMp++;
                 break;
-            case 9:
+            case 9:                 // a prefix and its argument make one character
             case 10:
             case 11:
                 pMp++;
@@ -694,8 +715,10 @@ glyph_end:
         break;
 
     case 2:
+        // page break: a button starts the next page
         if (G.Key_trg & (KEY_CONFIRM | KEY_CANCEL))
         {
+            // marks every game key as held, so that the next Pad_set finds no new press
             G.Key = 0xFFFF;
             Moji.Mess_r_no0 = 1;
             Moji.Mess_top = pMp;
@@ -705,6 +728,7 @@ glyph_end:
         else
         {
             Moji.Mess_time--;
+            // the blinking "wait" mark: on for 24 of every 32 frames (48 of 64 when doubled)
             if (Moji.Mess_time & (0x18 << fast))
             {
                 Print8(((Moji.Pos_y_def + 0x1C) << 16) | 0x99, 0x80, "/", 0);
@@ -713,6 +737,7 @@ glyph_end:
         break;
 
     case 3:
+        // timed page break. Mess_wait is already doubled when fast; it is shifted again here
         if (--Moji.Mess_time == 0)
         {
             Moji.Mess_r_no0 = 1;
@@ -723,6 +748,7 @@ glyph_end:
         break;
 
     case 4:
+        // yes/no choice: confirm closes the message and acts on the answer
         if (G.Key_trg & KEY_CONFIRM)
         {
             G.Key = 0xFFFF;
@@ -734,8 +760,9 @@ glyph_end:
         if (G.Key_trg & (KEY_PREV | KEY_NEXT))
         {
             Moji.Mess_flg ^= 1;
-            Moji.Mess_time = 0;
+            Moji.Mess_time = 0;     // restarts the blink in its visible part
         }
+        // the blinking cursor, at x 160 for Yes or 230 for No
         if (--Moji.Mess_time & (0x18 << fast))
         {
             Print8(((Moji.Pos_y_def + 0x10) << 16) | ((Moji.Mess_flg & 1) * 0x46 + 0xA0), 0x80, "&", 0);
@@ -744,6 +771,7 @@ glyph_end:
         break;
 
     case 5:
+        // the end is shown: a button closes the message
         if (G.Key_trg & (KEY_CONFIRM | KEY_CANCEL))
         {
             G.Key = 0xFFFF;
@@ -754,6 +782,7 @@ glyph_end:
         break;
 
     case 6:
+        // the end is shown: the message closes by itself
         if (--Moji.Mess_time == 0)
         {
             Moji.Mess_flg &= ~MESS_FLG_ACTIVE;
@@ -762,6 +791,7 @@ glyph_end:
         }
         break;
 
+        // reached only from code 1 with a nonzero argument, the number of frames before closing
 timed_end:
         Moji.Mess_r_no0 = 6;
         Moji.Mess_time = *pMp << fast;
@@ -775,9 +805,10 @@ render:
 
 VOID Mess_branch_exec(VOID)
 {
-    ULONG code;                     // the code after the branch bytes
+    ULONG code;                     // first byte of the chosen part
 
     Moji.Mess_end++;
+    // at the length of the Yes part: No (bit 0 of Mess_flg set) skips that many bytes
     Moji.Mess_end += *Moji.Mess_end * (Moji.Mess_flg & 1);
     Moji.Mess_end++;
     code = *Moji.Mess_end;
@@ -814,9 +845,9 @@ VOID mess_trans(VOID)
     SPRT* pP;                       // next free sprite
     SPRT* pP_limit;                 // end of this buffer's sprites
 
-    pP = Trans.pSprt;
-    pP_limit = Trans.Sprt[G.Cbuf_id] + 128;
-    Clt = 0x7810;
+    pP = Trans.pSprt_keep;
+    pP_limit = Trans.Prim_sprt[G.Cbuf_id] + 128;
+    Clt = 0x7810;                   // the CLUT at VRAM (256, 480): colour 0
     Pos_xy = Moji.Pos_x_def | (Moji.Pos_y_def << 16);
     if (Moji.Mess_attr & 0xF)
     {
@@ -828,6 +859,7 @@ VOID mess_trans(VOID)
     }
     pMp = Moji.Mess_top;
 
+    // item names are followed as Mess_disp follows them, since Mess_end can lie inside one
     while (pMp != Moji.Mess_end)
     {
         if (*pMp)
@@ -836,12 +868,14 @@ VOID mess_trans(VOID)
             {
             case 2:
             case 4:
-                pMp++;
+                pMp++;              // skip the argument too
+                // fall through
             case 1:
                 pMp++;
                 continue;
             case 5:
                 pMp++;
+                // CLUT x 256, row 480 + 2 * (bits 0-1) + (bit 2)
                 code = *pMp++;
                 flag = code & 4;
                 flag = flag != 0;
@@ -853,6 +887,8 @@ VOID mess_trans(VOID)
                 pMp++;
                 Pos_xy = Moji.Pos_x_def | ((Moji.Pos_y_def + 16) << 16);
                 continue;
+            // cases 9-11 and the default pick the character's v and font page (message codes,
+            // MOJIDISP.H); Prio + 1 is the second page
             case 9:
                 pMp++;
                 pP->v0 = (*pMp / 18) * 14 - 0x2E;
@@ -891,10 +927,10 @@ VOID mess_trans(VOID)
             }
 
             *(ULONG*)&pP->x0 = Pos_xy;
-            *(ULONG*)&pP->r0 = 0x64808080;
-            pP->u0 = (*pMp % 18) * 14;
+            *(ULONG*)&pP->r0 = 0x64808080;      // SPRT code 0x64, the texture's own brightness
+            pP->u0 = (*pMp % 18) * 14;          // 18 characters to a row
             pP->clut = Clt;
-            *(ULONG*)&pP->w = 0x000E000E;
+            *(ULONG*)&pP->w = 0x000E000E;       // w and h: 14 x 14
             addPrim(pOt, pP);
             pP++;
             if (pP == pP_limit)
@@ -906,7 +942,7 @@ VOID mess_trans(VOID)
         Pos_xy += 14;
     }
 
-    Trans.pSprt = pP;
+    Trans.pSprt_keep = pP;
 }
 
 VOID Name_disp(LONG Pos_x, LONG Pos_y, ULONG Attr, ULONG Item_id)
@@ -920,8 +956,8 @@ VOID Name_disp(LONG Pos_x, LONG Pos_y, ULONG Attr, ULONG Item_id)
     SPRT* pP;                       // next free sprite
     SPRT* pP_limit;                 // end of this buffer's sprites
 
-    pP = Trans.pSprt;
-    pP_limit = Trans.Sprt[G.Cbuf_id] + 128;
+    pP = Trans.pSprt_keep;
+    pP_limit = Trans.Prim_sprt[G.Cbuf_id] + 128;
 
     Prio = (Attr & 7) << 1;
     if (!Prio)
@@ -932,6 +968,7 @@ VOID Name_disp(LONG Pos_x, LONG Pos_y, ULONG Attr, ULONG Item_id)
     pOt_keep0 = (ULONG*)&Moji.Moji_mode[G.Cbuf_id][Prio];
     pOt_keep1 = (ULONG*)&Moji.Moji_mode[G.Cbuf_id][Prio + 1];
 
+    // Attr's colour moves the CLUT down from VRAM row 480 by two rows a step
     Clt = ((Attr & 0x30) << 3) | 0x7810;
 
     pName = name_ptr_set(Item_id);
@@ -976,7 +1013,7 @@ VOID Name_disp(LONG Pos_x, LONG Pos_y, ULONG Attr, ULONG Item_id)
         Pos_x += 14;
     }
 
-    Trans.pSprt = pP;
+    Trans.pSprt_keep = pP;
 }
 
 VOID Mess_print(LONG Pos_x, LONG Pos_y, UCHAR* pMess, ULONG Attr)
@@ -989,8 +1026,8 @@ VOID Mess_print(LONG Pos_x, LONG Pos_y, UCHAR* pMess, ULONG Attr)
     SPRT* pP;                       // next free sprite
     SPRT* pP_limit;                 // end of this buffer's sprites
 
-    pP = Trans.pSprt;
-    pP_limit = Trans.Sprt[G.Cbuf_id] + 128;
+    pP = Trans.pSprt_keep;
+    pP_limit = Trans.Prim_sprt[G.Cbuf_id] + 128;
 
     Prio = (Attr & 7) << 1;
     if (!Prio)
@@ -1055,7 +1092,7 @@ moji_next:
         pMess++;
     }
 
-    Trans.pSprt = pP;
+    Trans.pSprt_keep = pP;
 }
 
 VOID moji_trans_main(VOID)
@@ -1070,6 +1107,8 @@ VOID moji_trans_main(VOID)
         pBuff1 = Moji.pBuff_ptr;
         do
         {
+            // join x and y into a packed position word; both are signed, so a negative x
+            // takes 1 off the y half
             Pos = *(SHORT*)pBuff0;
             pBuff0 += 2;
             Pos += *(SHORT*)pBuff0 << 16;
@@ -1100,14 +1139,16 @@ UCHAR* moji_trans_8(UCHAR* pBuff0, ULONG Pos)
     SPRT_8* pP;                     // next free 8x8 sprite
     SPRT_8* pP_limit;               // end of this buffer's 8x8 sprites
 
-    pP = Trans.pSprt_8;
-    pP_limit = Trans.Sprt_8[G.Cbuf_id] + 128;
+    pP = Trans.pSprt_8_keep;
+    pP_limit = Trans.Prim_sprt_8[G.Cbuf_id] + 128;
 
     if (pP == pP_limit)
     {
         return Moji.pBuff_ptr;
     }
 
+    // the attribute: priority (draw mode of the first font page), colour and bit 0x40. The CLUT is
+    // at x 256, row 480 + 2 * colour, plus 1 with bit 0x40
     D0 = *(USHORT*)pBuff0;
     i = D0 & 7;
     if (i)
@@ -1127,15 +1168,19 @@ UCHAR* moji_trans_8(UCHAR* pBuff0, ULONG Pos)
 
     pBuff0 += 2;
 
+    // the sprites are chained in text order behind the draw mode. Only the 24-bit links change (a
+    // tag's top byte is the packet length); the last sprite gets the draw mode's old link
     pOld_prim = (ULONG*)&Moji.Moji_mode[G.Cbuf_id][column];
     Keep_tag = *pOld_prim;
     do
     {
         if (*pBuff0 != ' ')
         {
+            // SPRT_8 code 0x74; bit 1 of the code byte makes it semi-transparent
             *(ULONG*)&pP->r0 = (Moji_back << 25) | 0x74808080;
             *(ULONG*)&pP->x0 = Pos;
             i = *pBuff0 - ' ';
+            // u0, v0 and the CLUT in one word: 32 cells of 8 x 8 to a row, starting at space
             *(ULONG*)&pP->u0 = ((i & 0x1F) << 3) + ((i & 0xE0) << 6) + Clt;
             *pOld_prim = (*pOld_prim & 0xFF000000) | ((ULONG)pP & 0xFFFFFF);
             pOld_prim = (ULONG*)pP;
@@ -1154,7 +1199,7 @@ UCHAR* moji_trans_8(UCHAR* pBuff0, ULONG Pos)
     } while (1);
     *pOld_prim = (*pOld_prim & 0xFF000000) | (Keep_tag & 0xFFFFFF);
 
-    Trans.pSprt_8 = pP;
+    Trans.pSprt_8_keep = pP;
 
     return (UCHAR*)(((ULONG)pBuff0 + 2) >> 1 << 1);
 }
@@ -1173,14 +1218,15 @@ UCHAR* moji_trans_14(UCHAR* pBuff0, ULONG Pos)
     SPRT* pP;                       // next free sprite
     SPRT* pP_limit;                 // end of this buffer's sprites
 
-    pP = Trans.pSprt;
-    pP_limit = Trans.Sprt[G.Cbuf_id] + 128;
+    pP = Trans.pSprt_keep;
+    pP_limit = Trans.Prim_sprt[G.Cbuf_id] + 128;
 
     if (pP == pP_limit)
     {
         return Moji.pBuff_ptr;
     }
 
+    // attribute and sprite chain as in moji_trans_8
     D0 = *(USHORT*)pBuff0;
     i = D0 & 7;
     if (i)
@@ -1208,6 +1254,8 @@ UCHAR* moji_trans_14(UCHAR* pBuff0, ULONG Pos)
         {
             *(ULONG*)&pP->r0 = (Moji_back << 25) | 0x64808080;
             *(ULONG*)&pP->x0 = Pos;
+            // u0, v0 and the CLUT in one word: 18 cells of 14 x 14 to a row, indexed by the
+            // character code itself
             *(ULONG*)&pP->u0 = (*pBuff0 % 18) * 14 + (((*pBuff0 / 18) * 14) << 8) + Clt;
             *(ULONG*)&pP->w = 0x000E000E;
             *pOld_prim = (*pOld_prim & 0xFF000000) | ((ULONG)pP & 0xFFFFFF);
@@ -1227,7 +1275,7 @@ UCHAR* moji_trans_14(UCHAR* pBuff0, ULONG Pos)
     } while (1);
     *pOld_prim = (*pOld_prim & 0xFF000000) | (Keep_tag & 0xFFFFFF);
 
-    Trans.pSprt = pP;
+    Trans.pSprt_keep = pP;
 
     return (UCHAR*)(((ULONG)pBuff0 + 2) >> 1 << 1);
 }
@@ -1238,7 +1286,7 @@ VOID Moji_buff_init(VOID)
     ULONG* pBuff;                   // word being cleared
 
     pBuff = (ULONG*)Moji.Moji_buff;
-    i = 0x40;
+    i = 0x40;                       // the whole of Moji_buff
     do
     {
         *pBuff = 0;

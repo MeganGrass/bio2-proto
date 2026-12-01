@@ -10,6 +10,7 @@
 
 #include "DEF\TYPES.H"
 #include <LIBGTE.H>
+#include <ABS.H>
 #include "MAIN.H"
 #include "EM_SUB.H"
 #include "EM_SUB2.H"
@@ -52,8 +53,10 @@ INT Oma_ck_oba(OBJ_MODEL_WORK* pEm, OBJ_MODEL_WORK* pOm, INT Mode)
     pAt = pOm->pAt_size;
     pPos = pEm->pAt_pos;
     pEm_at = pEm->pAt_size;
-    Dx = (pAt->Ofs_x + pOm->M.t[0]) - (pPos->x + pEm->M.t[0]);
-    Dz = (pAt->Ofs_z + pOm->M.t[2]) - (pPos->z + pEm->M.t[2]);
+    // the distances between the centres: the object's offset is used as it is, the work's
+    // turned by its facing. (ULONG)(d + r) > r * 2 tests |d| > r with one comparison
+    Dx = (pAt->Ofs_x + pOm->M.t[0]) - (pPos->Atw_x + pEm->M.t[0]);
+    Dz = (pAt->Ofs_z + pOm->M.t[2]) - (pPos->Atw_z + pEm->M.t[2]);
     W = pAt->W + pEm_at->W;
     D = pAt->D + pEm_at->W;
     if ((ULONG)(Dx + W) > W * 2)
@@ -69,7 +72,7 @@ INT Oma_ck_oba(OBJ_MODEL_WORK* pEm, OBJ_MODEL_WORK* pOm, INT Mode)
         return 1;
     }
     Dy = (pAt->Ofs_y + pOm->M.t[1]) - (pEm_at->Ofs_y + pEm->M.t[1]);
-    H = pEm_at->H + pAt->H;
+    H = pEm_at->At_h + pAt->At_h;
     In_y = (ULONG)(Dy + H) <= H * 2;
     if (!In_y)
     {
@@ -86,6 +89,8 @@ INT Oma_ck_oba(OBJ_MODEL_WORK* pEm, OBJ_MODEL_WORK* pOm, INT Mode)
     }
     Px = (pOm->Old_y + pAt->Ofs_y) - (pEm->Old_y + pEm_at->Ofs_y);
     Old_in = (ULONG)(Px + H) <= H * 2;
+    // 1 when the overlap in y is new this frame: separate in y, putting one a unit clear above
+    // or below the other
     Px = (Old_in ^ In_y) & In_y;
     if (Px)
     {
@@ -116,6 +121,8 @@ INT Oma_ck_oba(OBJ_MODEL_WORK* pEm, OBJ_MODEL_WORK* pOm, INT Mode)
     }
     else
     {
+        // |Dz| * W < |Dx| * D means |Dx| / W > |Dz| / D: for the size of the box, the centres are
+        // further apart in x, so separate along x
         Px = Dx * D;
         Pz = Dz * W;
         if (abs(Pz) < abs(Px))
@@ -181,7 +188,7 @@ INT Oma_ck_om(OBJ_MODEL_WORK* pOm, OBJ_MODEL_WORK* pOm2)
         return 0;
     }
     Dy = (pAt2->Ofs_y + pOm2->M.t[1]) - (pAt->Ofs_y + pOm->M.t[1]);
-    H = pAt->H + pAt2->H;
+    H = pAt->At_h + pAt2->At_h;
     In_y = (ULONG)(Dy + H) <= H * 2;
     if (!In_y)
     {
@@ -203,6 +210,9 @@ INT Oma_ck_om(OBJ_MODEL_WORK* pOm, OBJ_MODEL_WORK* pOm2)
     }
     else
     {
+        // the axis is chosen as in Oma_ck_oba. Along x and z the offset taken away is pOm's own,
+        // not pOm2's (the y case above takes pOm2's), so pOm2's box ends up just clear of pOm's
+        // only when the two offsets on that axis are equal
         Px = Dx * D;
         Pz = Dz * W;
         if (abs(Pz) < abs(Px))
@@ -252,8 +262,8 @@ INT Oma_pull(OBJ_MODEL_WORK* pEm, OBJ_MODEL_WORK* pOm)
         return 0;
     }
     pPos = pEm->pAt_pos;
-    Dx = pOm->M.t[0] - (pPos->x + pEm->M.t[0]);
-    Dz = pOm->M.t[2] - (pPos->z + pEm->M.t[2]);
+    Dx = pOm->M.t[0] - (pPos->Atw_x + pEm->M.t[0]);
+    Dz = pOm->M.t[2] - (pPos->Atw_z + pEm->M.t[2]);
     W = pOm->pAt_size->W - (pEm->pAt_size->W >> 1);
     D = pOm->pAt_size->D - (pEm->pAt_size->W >> 1);
     Out = (ULONG)(Dx + W) > W * 2;
@@ -263,11 +273,12 @@ INT Oma_pull(OBJ_MODEL_WORK* pEm, OBJ_MODEL_WORK* pOm)
     }
     if (Out)
     {
-        Old = (ULONG)(pOm->M.t[0] - (pEm->Old_x + pPos->x) + W) > W * 2;
-        if ((ULONG)(pOm->M.t[2] - (pEm->Old_z + pPos->z) + D) > D * 2)
+        Old = (ULONG)(pOm->M.t[0] - (pEm->Old_x + pPos->Atw_x) + W) > W * 2;
+        if ((ULONG)(pOm->M.t[2] - (pEm->Old_z + pPos->Atw_z) + D) > D * 2)
         {
             Old |= 2;
         }
+        // keep the axes that are outside now and were inside last frame
         Old = (Old ^ Out) & Out;
         if (Old & 1)
         {
@@ -365,10 +376,10 @@ VOID Om_set_fall_dir(OBJ_MODEL_WORK* pOm)
 
     Dx = pOm->M.t[0] - G.Player.Pos_x;
     Dz = pOm->M.t[2] - G.Player.Pos_z;
-    if (((Dx >= 0) ? Dx : -Dx) < 900)
+    if (ABS(Dx) < 900)
     {
         Om_fall_dir_x = 0;
-        Om_fall_dir_z = (Dz >> 15) | 1;
+        Om_fall_dir_z = (Dz >> 15) | 1;     // the sign of Dz: -1, or 1 (also for 0)
     }
     else
     {
@@ -388,12 +399,14 @@ INT Oma_pl_updown_ck(VOID)
     INT On_om;                      // an object to climb is ahead
     USHORT Hit;                     // result of the collision test at the point
 
+    // the heading rounded to the nearest multiple of 0x400, a quarter turn
     Rot_vector((SHORT)(((USHORT)G.Player.Cdir_y + 0x200) & 0xFC00), &V, &V);
     Pos.vx = V.vx + G.Player.Pos_x;
     Pos.vz = V.vz + G.Player.Pos_z;
     Hit = Sca_get_floor_type(&Pos, 0, G.Player.nFloor);
     On_om = Oma_on_check(&Pos);
 
+    // Hit is the Type of the collision entry there: bit 0, a place to climb up; bit 1, a drop
     if (On_om || (Hit & 1))
     {
         i = G.pRoom->nOmodel;
@@ -436,6 +449,8 @@ INT Oma_pl_updown_ck(VOID)
         }
     }
 
+    // jump down: off the object stood on, when the point ahead of the player is off it; else
+    // where the collision data has a drop
     if ((G.Status_flg & STAT_ON_OBJ) && !Oma_ck_front(OM_PL, G.pOn_om, 1))
     {
         if (Sca_get_ground(&Pos, 1, 8, 0x100) > G.Player.Pos_y)
@@ -545,7 +560,7 @@ VOID Rot_add_matrix(OBJ_MODEL_WORK* pOm, SVECTOR* pAdd)
     LONG X;                         // element of the third column
     LONG Y;                         // element of the third column
     LONG Z;                         // element of the third column
-    LONG Len;                       // squared length of the column, then the sine of the pitch
+    LONG Len;                       // squared length of the column, then the sine of the angle about y
 
     M.t[0] = pOm->M.t[0];
     M.t[1] = pOm->M.t[1];
@@ -553,17 +568,23 @@ VOID Rot_add_matrix(OBJ_MODEL_WORK* pOm, SVECTOR* pAdd)
     RotMatrix(pAdd, &M);
     MulMatrix2(&M, &pOm->M);
 
+    // find the angles back. RotMatrix builds Rx * Ry * Rz, whose third column is
+    // (sin y, -sin x cos y, cos x cos y), with 4096 = 1.0. sin y is read from it divided by
+    // the column's squared length, which is about 1.0
     X = pOm->M.m[0][2];
     Y = pOm->M.m[1][2];
     Z = pOm->M.m[2][2];
     Len = X * X;
     Len += Y * Y;
     Len += Z * Z;
-    Len = (X << 12) / (Len / 4096);     // from here on Len is the sine of the pitch
+    Len = (X << 12) / (Len / 4096);     // from here on Len is the sine of the angle about y
     pOm->Cdir.vx = ratan2(-Y, Z);
+    // the cosine is taken as positive, so the angle about y is within a quarter turn of 0
     pOm->Cdir.vy = ratan2(Len, SquareRoot12(0x1000 - Len * Len / 4096));
     pOm->Cdir.vz = 0;
 
+    // z: with x and y known, their rotation is undone (its transpose is its inverse) on the first
+    // column of the matrix, which leaves (cos z, sin z, 0)
     M.t[0] = 0;
     M.t[1] = 0;
     M.t[2] = 0;
@@ -585,7 +606,7 @@ INT Oma_pl_step_ck(OBJ_MODEL_WORK* pEm)
 
     if (G.Status_flg & STAT_ON_OBJ)
     {
-        V.vx -= 450;
+        V.vx -= 450;    // look 290 ahead when standing on an object
     }
     Rot_vector(pEm->Cdir.vy, &V, &V);
     Pos.vx = V.vx + pEm->M.t[0];
@@ -593,6 +614,7 @@ INT Oma_pl_step_ck(OBJ_MODEL_WORK* pEm)
 
     if (G.Status_flg & STAT_ON_OBJ)
     {
+        // Flags bit 16: the room objects are left out
         if (pEm->M.t[1] == Sca_get_ground(&Pos, 0, 8, 0x10100))
         {
             pEm->Routine_1 = 0xD;

@@ -29,7 +29,7 @@
 
 static VECTOR Em20_esp_ofs = { 0, 0, 0 };    // offset of the effects spawned at the dog's parts
 
-static AT_SIZE Em20_at = { 0, -720, 0, 900, 720, 450 };    // hit size of the dog
+static AT_SIZE Em20_at = { 0, -720, 0, 900, 720, 450 };    // hit size of the dog: radii 900 and 450, half height 720
 static AT_SIZE* Em20_at_size = &Em20_at;                   // the hit size given to pAt_size
 
 // routines by Routine_0
@@ -45,7 +45,9 @@ static CODE_PTR Em20_routine_0[8] =
     &Em20_Dead         // 7 //
 };
 
-// Em20_Move: branch routines by Routine_1
+// Em20_Move: branch routines by Routine_1. The moves are 0 waiting, 1 getting up, 2 walking,
+// 3 running, 4 howling, 5 threatening, 6 barking, 7 backing off, 8 leaping, 9 and 10 holding the
+// player, 11 killing him, 12 recovering, 13 climbing and 14 jumping down a step; 15 is empty
 static CODE_PTR Em20_br_tbl[16] =
 {
     &Em20_mv00_br,    // 0 //
@@ -94,7 +96,8 @@ static UCHAR Em20_pl_blood_tbl[2][2] =
     { 4, 6 }
 };
 
-// Em20_Damage: damage routines by Routine_1
+// Em20_Damage: damage routines by Routine_1, the weapon number or blast value of the hit: a flinch
+// (Em20_dm00) or a knockdown (Em20_dm01)
 static CODE_PTR Em20_dm_tbl[22] =
 {
     &Em20_dm00,    // 0 //
@@ -121,7 +124,7 @@ static CODE_PTR Em20_dm_tbl[22] =
     &Em20_dm01     // 21 //
 };
 
-// Em20_Die: death routines by Routine_1
+// Em20_Die: death routines by Routine_1, indexed as Em20_dm_tbl is
 static CODE_PTR Em20_die_tbl[22] =
 {
     &Em20_die01,    // 0 //
@@ -172,13 +175,16 @@ static VOID Em20(VOID)
 {
     if (!(G.Stop_flg & STOP_ENEMY_MOVE))
     {
-        if (!(G.pEm->Sc_id & 0x20))
+        if (!(G.pEm->Type & 0x20))
         {
             Em20_routine_0[G.pEm->Routine_0]();
+            // collisions with the player, the other enemies and the room
             Oba_set_ofs(G.pEm);
             EM20_FREE(G.pEm)->Oba_hit = Oba_ck_hit((ENEMY_WORK*)&G.Player, G.pEm);
             Oba_ck_em();
             EM20_FREE(G.pEm)->Sca_hit = Sca_ck_hit((VECTOR*)&G.pEm->Pos_x, G.pEm->pAt_size->W, 4);
+            // the neck follows the player's neck only while getting up and walking; in the other
+            // moves its yaw stays with the body, and from Routine_0 2 on it is not turned
             if (G.pEm->Routine_0 < 2)
             {
                 if (G.pEm->Routine_1 == 1 || G.pEm->Routine_1 == 2)
@@ -204,6 +210,7 @@ static VOID Em20_Init(VOID)
 {
     PARTS_W* parts;    // the dog's body parts
 
+    // one word for Routine_0 to Routine_3: Routine_0 1, the others 0
     *(ULONG*)&G.pEm->Routine_0 = 1;
     G.pEm->Move_no = 1;
     G.pEm->Move_cnt = 0;
@@ -214,6 +221,7 @@ static VOID Em20_Init(VOID)
     G.pEm->Neck_flg = 0;
     G.pEm->Neck_no = 3;
     parts = G.pEm->pSin_parts_ptr;
+    // neck turn: steps per frame (Add_dir) and largest angles (L_rot), 4096 = one turn
     parts[3].Free.Neck.Add_dir_y = 72;
     parts[3].Free.Neck.Add_dir_z = 48;
     parts[3].Free.Neck.L_rot_y = 912;
@@ -236,11 +244,11 @@ static VOID Em20_Init(VOID)
     EM20_FREE(G.pEm)->Grab_flg = 0;
     EM20_FREE(G.pEm)->Howl_wait = 0;
     G.Room_enemy_flg = 0;
-    if (G.pEm->Sc_id == 0x40)
+    if (G.pEm->Type == 0x40)
     {
         *(ULONG*)&G.pEm->Routine_0 = 4;
     }
-    if (G.pEm->Sc_id == 0x41)
+    if (G.pEm->Type == 0x41)
     {
         *(ULONG*)&G.pEm->Routine_0 = 0x104;
     }
@@ -249,6 +257,7 @@ static VOID Em20_Init(VOID)
 static VOID Em20_Move(VOID)
 {
     EM20_FREE(G.pEm)->Sight = Sight_ck_pl();
+    // 0 or 1 is a finished check, which updates the flag; 2 means no result this frame
     if ((EM20_FREE(G.pEm)->Sight >> 1) == 0)
     {
         EM20_FREE(G.pEm)->Sight_flg &= ~EM20_SIGHT_SEE_PL;
@@ -258,6 +267,7 @@ static VOID Em20_Move(VOID)
                                             (G.Player.Pos_z - G.pEm->Pos_z) * (G.Player.Pos_z - G.pEm->Pos_z));
     Em20_br_tbl[G.pEm->Routine_1]();
     Em20_mv_tbl[G.pEm->Routine_1]();
+    // Be_flg bits 29-31 say which weapon aims can hit the dog: down, level, up
     G.pEm->Be_flg &= 0x1FFFFFFF;
     if (G.pEm->Move_no != 1 && G.pEm->Move_no != 0x13)
     {
@@ -385,13 +395,15 @@ static VOID Em20_mv02_br(VOID)
         G.pEm->Routine_1 = 3;
         G.pEm->Routine_2 = 0;
     }
+    // a floor step (Type bit 0 or 1 of the entry touched) whose direction, bits 4-7 of Sca_info,
+    // is within 0x200 (45 degrees) of the heading
     else if ((G.pEm->Sca_info & 3) &&
              (((((G.pEm->Sca_info & 0xF0) << 4) - G.pEm->Cdir_y) + 0x200) & 0xFFF) < 0x400)
     {
         EM20_FREE(G.pEm)->Step_type = G.pEm->pSca_hit_data->Type;
         EM20_FREE(G.pEm)->Step_up = G.pEm->Sca_info & 1;
-        G.pEm->Routine_1 = 0xE - EM20_FREE(G.pEm)->Step_up;
-        *(USHORT*)&G.pEm->Routine_2 = 0;
+        G.pEm->Routine_1 = 0xE - EM20_FREE(G.pEm)->Step_up;    // climb (13) or jump down (14)
+        *(USHORT*)&G.pEm->Routine_2 = 0;                       // clears Routine_2 and Routine_3
     }
 }
 
@@ -409,6 +421,8 @@ static VOID Em20_mv02(VOID)
     }
     if (EM20_FREE(G.pEm)->Stuck_cnt > 30)
     {
+        // picked again when Timer0 wraps. unk09F keeps only the low byte, which a quarter turn
+        // either way leaves unchanged, and is read back signed
         if (G.pEm->Timer0 == 0)
         {
             G.pEm->unk09F = G.pEm->Cdir_y + ((Rnd() & 1) ? 0x400 : -0x400);
@@ -433,6 +447,8 @@ static VOID Em20_mv02(VOID)
     {
         Snd_se_enem(6);
     }
+    // one foot stays planted in each half of the walk cycle; Add_speedXZ then adds Spd_x, turned
+    // 8 (under a degree) off the heading
     if (G.pEm->Move_cnt < 30)
     {
         Em20_Foot_set(0, 1);
@@ -463,6 +479,7 @@ static VOID Em20_mv03_br(VOID)
             }
         }
     }
+    // a floor step it touches and faces, tested as in Em20_mv02_br
     else if ((G.pEm->Sca_info & 3) &&
              (((((G.pEm->Sca_info & 0xF0) << 4) - G.pEm->Cdir_y) + 0x200) & 0xFFF) < 0x400)
     {
@@ -483,13 +500,15 @@ static VOID Em20_mv03(VOID)
         G.pEm->Spd_x = (Rnd() & 0x3F) + 240;
         G.pEm->Routine_2 = 1;
         G.pEm->Timer0 = 0;
-        G.pEm->unk09E = (Rnd() & 0xF) + 0x40;
-        G.pEm->unk09F = 0;
+        G.pEm->unk09E = (Rnd() & 0xF) + 0x40;    // turn step toward the player
+        G.pEm->unk09F = 0;                       // frames in a row with Sight_flg 0
         G.pEm->Move_no = 3;
         G.pEm->Move_cnt = 0;
         G.pEm->unk096 = 0;
         G.pEm->Hokan_flg = 7;
     }
+    // free, ready to leap and at full speed: turn by the large step; else by 0x10, or 0x40
+    // against a wall. turn also picks the running motion below
     if (EM20_FREE(G.pEm)->Stuck_cnt == 0 && EM20_FREE(G.pEm)->Atck_wait == 0 && G.pEm->Spd_x >= 240)
     {
         turn = Goto00_ck((VECTOR*)&G.Player.Pos_x, (SCHAR)G.pEm->unk09E);
@@ -504,6 +523,8 @@ static VOID Em20_mv03(VOID)
         }
         G.pEm->Cdir_y = turn + G.pEm->Cdir_y;
     }
+    // after more than 60 frames within 5000, counted since the move began, it turns a second
+    // time each frame while that near
     if (EM20_FREE(G.pEm)->Pl_dist < 5000)
     {
         if (++G.pEm->Timer0 > 60)
@@ -561,6 +582,7 @@ static VOID Em20_mv04(VOID)
         G.pEm->Routine_2 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
         break;
     case 2:
+        // the howl itself, motion 0xC
         G.pEm->Routine_2 = 3;
         G.pEm->Move_no++;
         G.pEm->Move_cnt = 0;
@@ -576,6 +598,7 @@ static VOID Em20_mv04(VOID)
         G.Room_enemy_flg &= ~EM20_ROOM_ALERT;
         if (G.pEm->Life < 0)
         {
+            // death routine 0 (Em20_die01) from step 1, the fall
             G.pEm->Routine_0 = 3;
             G.pEm->Routine_1 = 0;
             G.pEm->Routine_2 = 0;
@@ -734,11 +757,15 @@ static VOID Em20_mv08(VOID)
         // fall through
     case 1:
         G.pEm->Routine_2 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, G.pEm->Routine_3, 0x200);
+        // from motion frame 13 the dog rises and speeds up
         if (G.pEm->Move_cnt >= 13)
         {
             G.pEm->Spd_x += 6;
             Add_speedXZ(0);
             G.pEm->Pos_y -= 220;
+            // reaches him: within 2000 and 0x180 (about 34 degrees) of the heading. Cdir_ck is 1
+            // when they head the same way, which picks hold 10 rather than 9 or, without a hold,
+            // his damage routine 3 rather than 2
             if (!G.Player.Damage_flg && Goto00_len_ck(2000, 0x180, (VECTOR*)&G.Player.Pos_x) < 0)
             {
                 G.Player.Life -= 10;
@@ -763,6 +790,7 @@ static VOID Em20_mv08(VOID)
         }
         break;
     case 2:
+        // the descent; Timer0 is the height to lose
         G.pEm->Routine_2 = 3;
         G.pEm->Move_no = 0x15;
         G.pEm->Move_cnt = 0;
@@ -813,6 +841,7 @@ static VOID Em20_mv08(VOID)
         G.pEm->Pos_y = G.pEm->Ground;
         break;
     case 5:
+        // the bounce off the player
         G.pEm->Routine_2 = 6;
         G.pEm->Move_no = 0x16;
         G.pEm->Move_cnt = 0;
@@ -868,12 +897,14 @@ static VOID Em20_mv09(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->unk096 = 0;
         G.pEm->Hokan_flg = 7;
+        // both play motions placed from the player's position (Null_pos_set), with the dog's
+        // second sub motion data for the player
         G.Player.pEnemy_ptr = G.pEm;
         G.pEm->Base_pos_x = G.Player.Pos_x;
         G.pEm->Base_pos_z = G.Player.Pos_z;
         G.Player.Base_pos_x = G.Player.Pos_x;
         G.Player.Base_pos_z = G.Player.Pos_z;
-        G.pEm->Be_flg |= 0x1000;
+        G.pEm->Be_flg |= 0x1000;    // Oba_ck_hit leaves a pair with bit 12 on both alone
         G.Player.Routine_0 = 5;
         G.Player.Routine_1 = 0;
         G.Player.Routine_2 = 0;
@@ -888,6 +919,7 @@ static VOID Em20_mv09(VOID)
         G.pEm->Routine_2 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
         break;
     case 2:
+        // the struggle: unk09E counts down to the kill, Timer0 to the release
         G.pEm->Move_no = 0x18;
         G.pEm->Routine_2 = 3;
         G.pEm->Timer0 = 100;
@@ -909,17 +941,18 @@ static VOID Em20_mv09(VOID)
             if (G.pEm->Timer0 < 0)
             {
                 G.pEm->Routine_2 = 4;
-                G.Player.Routine_2 = 4;
+                G.Player.Routine_2 = 4;    // starts the throw in Em20_pldm00
             }
         }
         break;
     case 4:
+        // thrown off
         G.pEm->Move_no = 0x19;
         G.pEm->Routine_2 = 5;
         G.pEm->Move_cnt = 0;
         G.pEm->unk096 = 0;
         G.pEm->Hokan_flg = 7;
-        G.pEm->unk09E = (Rnd() + 30) & 0x3F;
+        G.pEm->unk09E = (Rnd() + 30) & 0x3F;    // frames to stay down
         // fall through
     case 5:
         Null_pos_set(G.pEm, (UCHAR*)G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr);
@@ -1120,6 +1153,9 @@ static VOID Em20_mv0d(VOID)
         G.pEm->Cdir_y = (G.pEm->Sca_info & 0xF0) << 4;
         // fall through
     case 3:
+        // the motion carries the model up the step. The ground moves up a floor (1800, y points
+        // down) at frame 18; at the end the work is moved up and 3100 forward, and Old_ is set
+        // to the new position so the move does not count as movement
         if (G.pEm->Move_cnt == 18)
         {
             G.pEm->Kage.unk00 = 0xC1C;
@@ -1184,6 +1220,9 @@ static VOID Em20_mv0e(VOID)
         G.pEm->Hokan_flg = 0;
         // fall through
     case 3:
+        // at motion frame 10 skip to frame 14: the ground drops the floors, the work moves 1289
+        // forward and 1016 down, and Timer0 takes the height left. Frames 14-19 then each lose
+        // 1/8 of it, and frame 20 puts the dog on the ground
         if (G.pEm->Move_cnt == 10)
         {
             G.pEm->Hokan_flg = 7;
@@ -1228,6 +1267,7 @@ static VOID Em20_mv0f(VOID)
 
 static VOID Em20_Damage(VOID)
 {
+    // in the air (y points down): fall by 1/12 of the starting height, kept in Timer0, a frame
     if (G.pEm->Pos_y < G.pEm->Ground)
     {
         if (G.pEm->Routine_3 == 0)
@@ -1254,7 +1294,7 @@ static VOID Em20_dm00(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->unk096 = 0;
         G.pEm->Hokan_flg = 7;
-        G.pEm->Down_cnt = 0x8000;
+        G.pEm->Down_cnt = 0x8000;    // the falling bit of Fall_move, which the dog does not call
         Snd_se_enem(1);
         Esp_call(0x2000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[1].Workm, &Em20_esp_ofs);
         // fall through
@@ -1303,6 +1343,8 @@ static VOID Em20_dm01(VOID)
     case 1:
         G.pEm->Routine_3 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
         G.pEm->Spd_x -= 2;
+        // the mask gives 0 or 0x80 (not 0 or 1), so the factor is 1 or -127; either gives half a
+        // turn, and the dog slides backward whichever side the hit came from
         Add_speedXZ((1 - (G.pEm->Damage_flg & DAMAGE_FLG_BEHIND)) << 11);
         if (G.pEm->Routine_3 == 2)
         {
@@ -1351,6 +1393,7 @@ static VOID Em20_die00(VOID)
     switch (G.pEm->Routine_3)
     {
     case 0:
+        // DAMAGE_FLG_REHIT on top of the hit's DAMAGE_FLG_BUSY: attacks skip the work from now on
         G.pEm->Damage_flg |= DAMAGE_FLG_REHIT;
         G.pEm->Routine_3 = 1;
         G.pEm->Move_no = 7;
@@ -1366,6 +1409,7 @@ static VOID Em20_die00(VOID)
     case 1:
         G.pEm->Routine_3 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
         G.pEm->Spd_x -= 2;
+        // always backward, as in Em20_dm01
         Add_speedXZ((1 - (G.pEm->Damage_flg & DAMAGE_FLG_BEHIND)) << 11);
         if (G.pEm->Routine_3 == 2)
         {
@@ -1374,7 +1418,7 @@ static VOID Em20_die00(VOID)
         break;
     case 2:
         G.pEm->Pos_y = G.pEm->Ground;
-        *(ULONG*)&G.pEm->Routine_0 = 7;
+        *(ULONG*)&G.pEm->Routine_0 = 7;    // Routine_0 7, the others 0
         break;
     case 3:
         kage = &G.pEm->Kage;
@@ -1402,6 +1446,7 @@ static VOID Em20_die01(VOID)
     switch (G.pEm->Routine_3)
     {
     case 0:
+        // attacks skip the work from now on; run damage routine 0 first
         G.pEm->Damage_flg |= DAMAGE_FLG_REHIT;
         G.pEm->Routine_0 = 2;
         G.pEm->Routine_1 = 0;
@@ -1455,10 +1500,11 @@ static VOID Em20_sce00(VOID)
     switch (G.pEm->Routine_2)
     {
     case 0:
-        if (G.pEm->Sc_id != 0x43)
+        if (G.pEm->Type != 0x43)
         {
             break;
         }
+        // busy and hit again: attacks skip the dog during the leap
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY | DAMAGE_FLG_REHIT;
         G.pEm->Routine_2 = 1;
         G.pEm->Move_no = 0x14;
@@ -1485,6 +1531,7 @@ static VOID Em20_sce00(VOID)
         G.pEm->Timer0 = 0;
         // fall through
     case 3:
+        // fall, 30 faster each frame, to the ground; the motion loops from frame 5
         if (G.pEm->Move_cnt < 2)
         {
             Add_speedXZ(0);
@@ -1503,8 +1550,8 @@ static VOID Em20_sce00(VOID)
         EM20_FREE(G.pEm)->Atck_wait = 120;
         G.pEm->nFloor = 0;
         G.pEm->Damage_flg = 0;
-        G.pEm->Sc_id = 0;
-        *(ULONG*)&G.pEm->Routine_0 = 0x201;
+        G.pEm->Type = 0;
+        *(ULONG*)&G.pEm->Routine_0 = 0x201;    // Routine_0 1, Routine_1 2: walking
         G.pEm->Pos_y = G.pEm->Ground;
         break;
     }
@@ -1527,10 +1574,10 @@ static VOID Em20_sce01(VOID)
         kage->Half_z += 300;
         // fall through
     case 1:
-        if (G.pEm->Sc_id == 0x42)
+        if (G.pEm->Type == 0x42)
         {
-            G.pEm->Sc_id = 0;
-            *(ULONG*)&G.pEm->Routine_0 = 0xC01;
+            G.pEm->Type = 0;
+            *(ULONG*)&G.pEm->Routine_0 = 0xC01;    // Routine_0 1, Routine_1 0xC: recovering
             kage = &G.pEm->Kage;
             kage->Half_x -= 300;
             kage->Half_z -= 300;
@@ -1583,6 +1630,8 @@ static VOID Em20_Foot_set(ULONG Mode, ULONG Foot_no)
     PARTS_W* parts;    // the dog's body parts, then the last part of the chosen foot
     MATRIX mat;        // world matrix of the foot in the new pose
 
+    // compose the new pose down the leg (work, part 0, parts 9-11 or 12-14); Workm still holds
+    // the foot's matrix of last frame, so moving the work by the difference keeps it in place
     parts = G.pEm->pSin_parts_ptr;
     CompM((MATRIX*)G.pEm->M, &parts->M, &mat);
     parts += Foot_no * 3 + 11;
@@ -1608,6 +1657,8 @@ static VOID Em20_pldm00(VOID)
         G.Player.unk096 = 0;
         G.Player.Hokan_flg = 0;
         G.Player.Move_no = G.Player.Routine_1 * 3;
+        // snap his heading (G.pEm is the player here): Routine_1 0 turns toward the dog and then
+        // adds half a turn, Routine_1 1 turns away with a negative step; both end facing away
         Goto00((VECTOR*)&G.Player.pEnemy_ptr->Pos_x, 0x800 - (G.Player.Routine_1 << 12));
         if (G.Player.Routine_1 == 0)
         {
@@ -1629,6 +1680,7 @@ static VOID Em20_pldm00(VOID)
         Joint_move(G.Player.pSub1_kan_t_ptr, G.Player.pSub1_seq_t_ptr, 0, 0x200);
         break;
     case 4:
+        // set by the dog's release: throw it off
         G.Player.Routine_2 = 5;
         G.Player.Move_no = 2;
         G.Player.Hokan_flg = 7;
@@ -1647,6 +1699,7 @@ static VOID Em20_pldm00(VOID)
         }
         break;
     case 6:
+        // motion 0xB of his own motion data, played backwards
         G.Player.Routine_2 = 7;
         G.Player.Move_no = 0xB;
         G.Player.Move_cnt = 0;

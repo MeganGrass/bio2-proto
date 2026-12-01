@@ -31,9 +31,16 @@
 #include "EM10.H"
 #include "DEF\FLAG.H"
 
+// Units used in this file: angles have 4096 = one turn, y points down (floors are 1800 apart), times are
+// in frames, and distances are in the game's position units.
+// Body parts, read from the chains that Em10_Foot_set and Em10_Hand_set walk: part 0 is the root,
+// 1-3 and 4-6 are the legs (feet 3 and 6), part 7 carries the upper body, and 8-10 and 11-13 are the
+// arms (hands 10 and 13), with the head at 14. Em10_head_parts_tbl gives head part 8 for some Ids,
+// among them 0x13, whose arms are parts 9-11 and 12-14 (Em13_Hand_set)
+
 static AT_SIZE Em10_at = { 0, -1440, 0, 400, 1440, 400 };        // hit size of the standing zombie
 static AT_SIZE Em10_down_at = { 0, -180, 0, 400, 180, 400 };     // a low hit size; not used
-static AT_SIZE* Em10_at_size = &Em10_at;                         // the hit size given to pAt_size
+static AT_SIZE* Em10_at_size = &Em10_at;                         // the hit size given to pAt_size, down or not
 
 // the head part, by enemy Id - 0x10
 static UCHAR Em10_head_parts_tbl[16] =
@@ -56,7 +63,8 @@ static UCHAR Em10_head_parts_tbl[16] =
     0      // 15 //
 };
 
-// parts that bleed, by EM10_FLG_BLOOD_SET
+// the eight parts that get effect 8 (EM10_FLG_LIE), by EM10_FLG_BLOOD_SET. In Em10_Init and Em13_Init
+// the effect's magnification and offset go by the entry's place in the row
 static UCHAR Em10_blood_parts_tbl[2][8] =
 {
     { 0, 7, 8, 14, 2, 4, 9, 13 },    // 0 //
@@ -91,7 +99,7 @@ static UCHAR Em10_walk_tbl[8] =
     5     // 7 //
 };
 
-// set-up routines, picked at random by Em10_Init
+// routines that thin and tint parts; one time in 4 Em10_Init runs one picked at random
 static CODE_PTR Em10_init_tbl[8] =
 {
     &Em10_Init_type01,    // 0 //
@@ -104,7 +112,7 @@ static CODE_PTR Em10_init_tbl[8] =
     &Em10_Init_type04     // 7 //
 };
 
-// move types by Sc_id & 0xF
+// move types by the work's Type & 0xF
 static CODE_PTR Em10_move_tbl[13] =
 {
     &Em10_Move_type00,    // 0 //
@@ -280,7 +288,9 @@ static CODE_PTR Em10_br_tbl0c[1] = { &Em10_mv00_br_type0c };
 // Em10_Move_type0c: move routines by Routine_1
 static CODE_PTR Em10_mv_tbl0c[1] = { &Em10_mv00_type0c };
 
-// steps of the swaying walk, by Turn_no and step; Em10_mv02 keeps the step in unk09F
+// steps of the swaying walk, by Turn_no and step; Em10_mv02 and Em10_dm00 keep the step in unk09F.
+// While a step lasts, the zombie turns toward its destination (1) or away from it (-1) by up to
+// unk09E a frame
 static EM10_TURN Em10_turn_tbl[2][32] =
 {
     {
@@ -353,8 +363,10 @@ static EM10_TURN Em10_turn_tbl[2][32] =
     }  // 1 //
 };
 
-// Em10_mv02: Turn_no with 5 enemies or more, then with fewer, picked at random. The index runs to
-// 31, past the end of either table
+// Em10_mv02 and Em10_dm00: Turn_no with 5 enemies or more (tbl00) or fewer (tbl01), picked at random.
+// 2 stands for Em10_mv13's walk. The index runs to 31, past the end of either table: the upper half
+// reads the data that follows (Em10_turn_no_tbl01 after tbl00, Em10_wait_tbl after tbl01). The bytes of
+// Em10_wait_tbl also give 12 and 6, which are past the rows of Em10_turn_tbl and not checked
 static UCHAR Em10_turn_no_tbl00[16] =
 {
     0,    // 0 //
@@ -395,7 +407,7 @@ static UCHAR Em10_turn_no_tbl01[16] =
     0     // 15 //
 };
 
-// Em10_mv11: waits in units of 30 frames, picked at random
+// Em10_mv11: times a knocked down zombie lies, in units of 30 frames, picked at random
 static INT Em10_wait_tbl[16] =
 {
     12,    // 0 //
@@ -437,7 +449,9 @@ static EM10_TURN Em10_mv13_turn_tbl[16] =
     { 90, -1 }      // 15 //
 };
 
-// Em10_Damage: damage routines by Routine_1 and Routine_2
+// Em10_Damage: damage routines of a standing zombie, by Routine_1 (the weapon of the hit; Blast_ck stores
+// Blast_rtn) and Routine_2 (the height of the hit: 0 low, 1 level, 2 up). An entry of 0 is not
+// guarded against
 static CODE_PTR Em10_dm_tbl[21][8] =
 {
     { 0, 0, 0, 0, 0, 0, 0, 0 },                      // 0 //
@@ -463,7 +477,8 @@ static CODE_PTR Em10_dm_tbl[21][8] =
     { 0, 0, 0, 0, 0, 0, 0, 0 }                       // 20 //
 };
 
-// damage subroutines of Em10_dm00 to Em10_dm03
+// what a hit takes from the knock-down stamina Dm_cnt, by Routine_1 (the weapon of the hit); called at
+// the start of Em10_dm00 to Em10_dm02
 static CODE_PTR Em10_dm_sub_tbl[21] =
 {
     &Em10_dm_sub00,    // 0 //
@@ -506,7 +521,9 @@ static UCHAR Em10_dm_motion_tbl[8] =
 
 static VECTOR Em10_dm_blood_ofs2 = { 100, -200, 0 };    // second blood offset of the damage routines
 
-// Em10_Die: death routines by Routine_1 and Routine_2
+// Em10_Die: death routines of a standing zombie, by Routine_1 and Routine_2, as in Em10_dm_tbl. Routine_2
+// 4, 5 and 6 are set by the death routines themselves, to change to another one. Row 21 is the death
+// when Rise_timer runs out. An entry of 0 is not guarded against
 static CODE_PTR Em10_die_tbl[22][8] =
 {
     { 0, 0, 0, 0, &Em10_die03, 0, 0, 0 },                                            // 0 //
@@ -548,7 +565,7 @@ static CODE_PTR Em10_sce_tbl[7] =
     &Em10_sce01     // 6 //
 };
 
-// Pldamege_Em10: by the player's Routine_1
+// Pldamege_Em10: by the player's Routine_1, the kind of grab (see Em10_pldm00)
 static CODE_PTR Pldamage_Em10_tbl[4] =
 {
     &Em10_pldm00,    // 0 //
@@ -584,7 +601,8 @@ static VOID Em10(VOID)
 
     if (!(G.Stop_flg & STOP_ENEMY_MOVE))
     {
-        if (!(G.pEm->Sc_id & 0x20))
+        // Type bit 5 holds this zombie still
+        if (!(G.pEm->Type & 0x20))
         {
             dx = G.Player.Pos_x - G.pEm->Pos_x;
             dz = G.Player.Pos_z - G.pEm->Pos_z;
@@ -597,11 +615,13 @@ static VOID Em10(VOID)
                 }
             }
             Fall_move(-10, 20);
-            Root_ck((VECTOR*)&G.Player.Pos_x, EM10_FREE(G.pEm)->Dest_area, EM10_FREE(G.pEm)->Flg & EM10_FLG_ROUTE);
-            EM10_FREE(G.pEm)->Flg &= ~EM10_FLG_ROUTE;
+            // EM10_FLG_ROUTE comes from the last frame's Em10_mv01 and is cleared after this call
+            Root_ck((VECTOR*)&G.Player.Pos_x, EM10_FREE(G.pEm)->Rnd_area, EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_ROUTE);
+            EM10_FREE(G.pEm)->Etc_flg &= ~EM10_FLG_ROUTE;
             Em10_routine_0[G.pEm->Routine_0]();
+            // the neck follows the player only while he is seen
             G.pEm->Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
-            if (EM10_FREE(G.pEm)->Flg & EM10_FLG_SIGHT)
+            if (EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_SIGHT)
             {
                 G.pEm->Neck_flg &= ~(NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH);
             }
@@ -620,10 +640,10 @@ static VOID Em10(VOID)
 
 static VOID Em10_Init(VOID)
 {
-    VECTOR ofs0 = { -100, -600, 0 };    // blood offset of two of the first effects
-    VECTOR ofs1 = { 0, 100, 0 };        // blood offset of the first effect
+    VECTOR ofs0 = { -100, -600, 0 };    // offset of two of the effect 8 calls
+    VECTOR ofs1 = { 0, 100, 0 };        // offset of the first effect 8 call
     PARTS_W* parts;                     // the head part
-    INT no;                             // the set of parts that bleed
+    INT no;                             // row of Em10_blood_parts_tbl
 
     G.pEm->Routine_0 = 1;
     G.pEm->Dest_x = G.Player.Pos_x;
@@ -636,10 +656,11 @@ static VOID Em10_Init(VOID)
     G.pEm->Neck_no = 14;
     G.pEm->Life = Em_life_tbl[G.pEm->Id - 0x10][Rnd() & 0xF];
     EM10_FREE(G.pEm)->Bite_timer = 0;
-    EM10_FREE(G.pEm)->Flg = 0;
+    EM10_FREE(G.pEm)->Etc_flg = 0;
     EM10_FREE(G.pEm)->Sca_attr = 4;
-    EM10_FREE(G.pEm)->Down_life = (Rnd() & 3) + 4;
+    EM10_FREE(G.pEm)->Dm_cnt = (Rnd() & 3) + 4;
     parts = &G.pEm->pSin_parts_ptr[Em10_head_parts_tbl[G.pEm->Id - 0x10]];
+    // how Rot_neck_em turns this part: turn per frame and largest turn, about y and z
     parts->Free.Neck.Add_dir_y = 96;
     parts->Free.Neck.Add_dir_z = 48;
     parts->Free.Neck.L_rot_y = 912;
@@ -650,12 +671,13 @@ static VOID Em10_Init(VOID)
     {
         Em10_init_tbl[Rnd() & 7]();
     }
-    if (G.Status_flg & 1)
+    if (G.Status_flg & STAT_EM10_LIE_BLOOD)
     {
-        EM10_FREE(G.pEm)->Flg |= EM10_FLG_LIE;
+        EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_LIE;
         no = Rnd() & 1;
-        EM10_FREE(G.pEm)->Flg |= no * EM10_FLG_BLOOD_SET;
-        EM10_FREE(G.pEm)->Rise_timer = (UCHAR)Rnd() + 600 + (UCHAR)Rnd();
+        EM10_FREE(G.pEm)->Etc_flg |= no * EM10_FLG_BLOOD_SET;
+        EM10_FREE(G.pEm)->Rise_timer = (UCHAR)Rnd() + 600 + (UCHAR)Rnd();    // 600 to 1110 frames
+        // the first word of Esp_call is the effect id (8), the type (3) and the magnification
         Esp_call(0x8031800, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[Em10_blood_parts_tbl[no][0]].Workm, &ofs1);
         Esp_call(0x8032000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[Em10_blood_parts_tbl[no][1]].Workm, &ofs0);
         Esp_call(0x8031000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[Em10_blood_parts_tbl[no][2]].Workm,
@@ -675,17 +697,20 @@ static VOID Em10_Init(VOID)
     G.pEm->Move_cnt = 0;
     G.pEm->Hokan_flg = 0;
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x100);
-    if (G.pEm->Sc_id & EM10_SC_DOWN)
+    // A down start: pose the parts with a frame of a sub motion (0xC or 0xE by Type, else 0). For
+    // types 4-5 and 7-10, then leave Move_no at the motion that Em10_mv00_type04 gets up with (0x12
+    // or 0x13)
+    if (G.pEm->Type & EM10_SC_DOWN)
     {
-        if ((G.pEm->Sc_id & 0x1F) == 4 || (G.pEm->Sc_id & 0x1F) == 7 || (G.pEm->Sc_id & 0x1F) == 9)
+        if ((G.pEm->Type & 0x1F) == 4 || (G.pEm->Type & 0x1F) == 7 || (G.pEm->Type & 0x1F) == 9)
         {
             G.pEm->Move_no = 0xC;
         }
-        if ((G.pEm->Sc_id & 0x1F) == 5 || (G.pEm->Sc_id & 0x1F) == 8 || (G.pEm->Sc_id & 0x1F) == 10)
+        if ((G.pEm->Type & 0x1F) == 5 || (G.pEm->Type & 0x1F) == 8 || (G.pEm->Type & 0x1F) == 10)
         {
             G.pEm->Move_no = 0xE;
         }
-        if ((G.pEm->Sc_id & 0x1F) == 1 || (G.pEm->Sc_id & 0x1F) == 3)
+        if ((G.pEm->Type & 0x1F) == 1 || (G.pEm->Type & 0x1F) == 3)
         {
             G.pEm->Move_no = 0xC;
             G.pEm->Routine_1 = 5;
@@ -693,45 +718,46 @@ static VOID Em10_Init(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 0;
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
-        if ((G.pEm->Sc_id & 0x1F) == 4 || (G.pEm->Sc_id & 0x1F) == 7 || (G.pEm->Sc_id & 0x1F) == 9)
+        if ((G.pEm->Type & 0x1F) == 4 || (G.pEm->Type & 0x1F) == 7 || (G.pEm->Type & 0x1F) == 9)
         {
             G.pEm->Move_no = 0x12;
         }
-        if ((G.pEm->Sc_id & 0x1F) == 5 || (G.pEm->Sc_id & 0x1F) == 8 || (G.pEm->Sc_id & 0x1F) == 10)
+        if ((G.pEm->Type & 0x1F) == 5 || (G.pEm->Type & 0x1F) == 8 || (G.pEm->Type & 0x1F) == 10)
         {
             G.pEm->Move_no = 0x13;
         }
     }
-    if ((G.pEm->Sc_id & 0x1F) == 6)
+    if ((G.pEm->Type & 0x1F) == 6)
     {
         G.pEm->Move_no = 0x27;
+        // the word holds Routine_0 to Routine_3, low byte first: here 1, 0xC, 2, 0
         *(ULONG*)&G.pEm->Routine_0 = 0x20C01;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 0;
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
-        G.pEm->Sc_id = 0;
+        G.pEm->Type = 0;
     }
-    if ((G.pEm->Sc_id & 0x1F) == 0xB)
+    if ((G.pEm->Type & 0x1F) == 0xB)
     {
         G.pEm->Move_no = 3;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 0;
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
     }
-    if ((G.pEm->Sc_id & 0x1F) == 0xD)
+    if ((G.pEm->Type & 0x1F) == 0xD)
     {
         G.pEm->Move_no = 0x27;
         *(ULONG*)&G.pEm->Routine_0 = 0x201;
-        G.pEm->Sc_id = 0;
+        G.pEm->Type = 0;
     }
-    if ((G.pEm->Sc_id & 0x1F) == 0xE)
+    if ((G.pEm->Type & 0x1F) == 0xE)
     {
         G.pEm->Move_no = 0x2A;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 0;
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
         *(ULONG*)&G.pEm->Routine_0 = 0x1201;
-        G.pEm->Sc_id = 0;
+        G.pEm->Type = 0;
     }
     Joint_pos_trans(G.pEm);
 }
@@ -741,10 +767,11 @@ static VOID Em10_Init_type00(VOID)
     PARTS_W* parts;    // the zombie's body parts
 
     parts = G.pEm->pSin_parts_ptr;
+    // part flags 0x400 (scale by Size_x to Size_z, 4096 = 1.0) and 0x80 (mix two colours in)
     parts[2].Be_flg |= 0x400;
-    parts[2].Scale_x = 0x7E8;
-    parts[2].Scale_y = 0x1000;
-    parts[2].Scale_z = 0x7E8;
+    parts[2].Size_x = 0x7E8;
+    parts[2].Size_y = 0x1000;
+    parts[2].Size_z = 0x7E8;
     parts[2].Be_flg |= 0x80;
     parts[2].Free.Color.Color1 = 0x80;
     parts[2].Free.Color.Color2 = 0x8080E0;
@@ -756,9 +783,9 @@ static VOID Em10_Init_type01(VOID)
 
     parts = G.pEm->pSin_parts_ptr;
     parts[12].Be_flg |= 0x400;
-    parts[12].Scale_x = 0x5F4;
-    parts[12].Scale_y = 0x1000;
-    parts[12].Scale_z = 0x5F4;
+    parts[12].Size_x = 0x5F4;
+    parts[12].Size_y = 0x1000;
+    parts[12].Size_z = 0x5F4;
     parts[12].Be_flg |= 0x80;
     parts[12].Free.Color.Color1 = 0x80;
     parts[12].Free.Color.Color2 = 0x8080E0;
@@ -771,17 +798,17 @@ static VOID Em10_Init_type02(VOID)
 
     parts0 = G.pEm->pSin_parts_ptr;
     parts0[8].Be_flg |= 0x400;
-    parts0[8].Scale_x = 0x5F4;
-    parts0[8].Scale_y = 0x1000;
-    parts0[8].Scale_z = 0x5F4;
+    parts0[8].Size_x = 0x5F4;
+    parts0[8].Size_y = 0x1000;
+    parts0[8].Size_z = 0x5F4;
     parts0[8].Be_flg |= 0x80;
     parts0[8].Free.Color.Color1 = 0x80;
     parts0[8].Free.Color.Color2 = 0x8080E0;
     parts1 = G.pEm->pSin_parts_ptr;
     parts1[9].Be_flg |= 0x400;
-    parts1[9].Scale_x = 0x5F4;
-    parts1[9].Scale_y = 0x1000;
-    parts1[9].Scale_z = 0x5F4;
+    parts1[9].Size_x = 0x5F4;
+    parts1[9].Size_y = 0x1000;
+    parts1[9].Size_z = 0x5F4;
     parts1[9].Be_flg |= 0x80;
     parts1[9].Free.Color.Color1 = 0x80;
     parts1[9].Free.Color.Color2 = 0x8080E0;
@@ -793,9 +820,9 @@ static VOID Em10_Init_type03(VOID)
 
     parts = G.pEm->pSin_parts_ptr;
     parts[5].Be_flg |= 0x400;
-    parts[5].Scale_x = 0x7E8;
-    parts[5].Scale_y = 0x1000;
-    parts[5].Scale_z = 0x7E8;
+    parts[5].Size_x = 0x7E8;
+    parts[5].Size_y = 0x1000;
+    parts[5].Size_z = 0x7E8;
     parts[5].Be_flg |= 0x80;
     parts[5].Free.Color.Color1 = 0x80;
     parts[5].Free.Color.Color2 = 0x8080E0;
@@ -808,17 +835,17 @@ static VOID Em10_Init_type04(VOID)
 
     parts0 = G.pEm->pSin_parts_ptr;
     parts0[4].Be_flg |= 0x400;
-    parts0[4].Scale_x = 0x7E8;
-    parts0[4].Scale_y = 0x1000;
-    parts0[4].Scale_z = 0x7E8;
+    parts0[4].Size_x = 0x7E8;
+    parts0[4].Size_y = 0x1000;
+    parts0[4].Size_z = 0x7E8;
     parts0[4].Be_flg |= 0x80;
     parts0[4].Free.Color.Color1 = 0x80;
     parts0[4].Free.Color.Color2 = 0x8080E0;
     parts1 = G.pEm->pSin_parts_ptr;
     parts1[5].Be_flg |= 0x400;
-    parts1[5].Scale_x = 0x5F4;
-    parts1[5].Scale_y = 0x1000;
-    parts1[5].Scale_z = 0x5F4;
+    parts1[5].Size_x = 0x5F4;
+    parts1[5].Size_y = 0x1000;
+    parts1[5].Size_z = 0x5F4;
     parts1[5].Be_flg |= 0x80;
     parts1[5].Free.Color.Color1 = 0x80;
     parts1[5].Free.Color.Color2 = 0x8080E0;
@@ -826,14 +853,16 @@ static VOID Em10_Init_type04(VOID)
 
 static VOID Em10_Move(VOID)
 {
-    UCHAR no;       // the set of parts that bleed; never set here
+    UCHAR no;       // row of Em10_blood_parts_tbl; never set here
     UCHAR sight;    // result of the sight check
 
-    if ((EM10_FREE(G.pEm)->Flg & EM10_FLG_LIE) && !(G.pEm->Be_flg & 0x1000))
+    // Be_flg bit 12 is set on both of a grab pair (Oba_ck_hit does not push them apart)
+    if ((EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_LIE) && !(G.pEm->Be_flg & 0x1000))
     {
         EM10_FREE(G.pEm)->Rise_timer--;
         if (EM10_FREE(G.pEm)->Rise_timer == 300)
         {
+            // set the routine of the eight effects to 0x16
             Esp_ctrl(8, 3, 0x16, &G.pEm->pSin_parts_ptr[Em10_blood_parts_tbl[no][0]].Workm);
             Esp_ctrl(8, 3, 0x16, &G.pEm->pSin_parts_ptr[Em10_blood_parts_tbl[no][1]].Workm);
             Esp_ctrl(8, 3, 0x16, &G.pEm->pSin_parts_ptr[Em10_blood_parts_tbl[no][2]].Workm);
@@ -845,33 +874,37 @@ static VOID Em10_Move(VOID)
         }
         if (EM10_FREE(G.pEm)->Rise_timer == 0)
         {
-            *(ULONG*)&G.pEm->Routine_0 = 0x1503;
+            *(ULONG*)&G.pEm->Routine_0 = 0x1503;    // Routine_0 3, die; Routine_1 0x15
             G.pEm->Move_no = 0xB;
-            if (G.pEm->Sc_id & EM10_SC_DOWN)
+            if (G.pEm->Type & EM10_SC_DOWN)
             {
                 G.pEm->Move_no = 0x1F;
             }
             return;
         }
     }
+    // Sight_ck_pl returns 2 on the frames without a result; 1 or 0 goes to EM10_FLG_SIGHT (bit 4)
     sight = Sight_ck_pl();
     if (!(sight >> 1))
     {
-        EM10_FREE(G.pEm)->Flg &= ~EM10_FLG_SIGHT;
-        EM10_FREE(G.pEm)->Flg |= sight << 4;
+        EM10_FREE(G.pEm)->Etc_flg &= ~EM10_FLG_SIGHT;
+        EM10_FREE(G.pEm)->Etc_flg |= sight << 4;
     }
-    if (!(G.pEm->Sc_id & EM10_SC_DOWN))
+    // Be_flg bits 29-31 say which weapon aims can hit the zombie (down, level, up; see Weapon_at_ck).
+    // Em_atk_flg_set rewrites all three, so these two writes for a standing zombie do not last
+    if (!(G.pEm->Type & EM10_SC_DOWN))
     {
         G.pEm->Be_flg &= 0x1FFFFFFF;
         G.pEm->Be_flg |= 0x40000000;
     }
     Em_atk_flg_set(3000);
-    if (G.pEm->Sc_id & EM10_SC_DOWN)
+    // a down zombie cannot be hit by a level aim, and can be hit by a down aim within 5000
+    if (G.pEm->Type & EM10_SC_DOWN)
     {
         G.pEm->Be_flg &= 0xBFFFFFFF;
         Em_atk_flg_set29(5000);
     }
-    Em10_move_tbl[G.pEm->Sc_id & 0xF]();
+    Em10_move_tbl[G.pEm->Type & 0xF]();
 }
 
 static VOID Em10_Move_type00(VOID)
@@ -941,6 +974,8 @@ static VOID Em10_mv00_br(VOID)
 
     turn0 = Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x2C8);
     turn1 = Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x5F4);
+    // The branch routines pick the next state by writing Routine_0 to Routine_3 as one word, low
+    // byte first: 0x101 is Routine_0 1 (move), Routine_1 1, with Routine_2 and Routine_3 0
     if (G.pEm->Timer0-- == 0)
     {
         *(ULONG*)&G.pEm->Routine_0 = 0x101;
@@ -951,7 +986,7 @@ static VOID Em10_mv00_br(VOID)
     }
     if (!turn1)
     {
-        if (EM10_FREE(G.pEm)->Flg & EM10_FLG_SIGHT)
+        if (EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_SIGHT)
         {
             *(ULONG*)&G.pEm->Routine_0 = 0x201;
             if (EM10_FREE(G.pEm)->Pl_dist > 10000)
@@ -972,7 +1007,7 @@ static VOID Em10_mv00_br_type02(VOID)
     turn = Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x5F4);
     if (!turn)
     {
-        if ((EM10_FREE(G.pEm)->Flg & EM10_FLG_SIGHT) && EM10_FREE(G.pEm)->Pl_dist < 4000)
+        if ((EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_SIGHT) && EM10_FREE(G.pEm)->Pl_dist < 4000)
         {
             *(ULONG*)&G.pEm->Routine_0 = 0x201;
             if (!(Rnd() & 7))
@@ -1014,7 +1049,7 @@ static VOID Em10_mv01_br(VOID)
     }
     if (!turn1)
     {
-        if (EM10_FREE(G.pEm)->Flg & EM10_FLG_SIGHT)
+        if (EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_SIGHT)
         {
             *(ULONG*)&G.pEm->Routine_0 = 0x201;
             if (EM10_FREE(G.pEm)->Pl_dist > 10000)
@@ -1041,16 +1076,17 @@ static VOID Em10_mv01(VOID)
         G.pEm->Move_no = 1;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 0xF;
-        EM10_FREE(G.pEm)->Dest_area = Rnd_area();
+        EM10_FREE(G.pEm)->Rnd_area = Rnd_area();
         G.pEm->Damage_flg = 0;
     }
-    EM10_FREE(G.pEm)->Flg |= EM10_FLG_ROUTE;
+    EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_ROUTE;
     if (G.pEm->Timer0-- == 0)
     {
         *(ULONG*)&G.pEm->Routine_0 = 1;
     }
     Goto00_xz(G.pEm->Dest_x, G.pEm->Dest_z, 8);
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x100);
+    // bit 13 of the motion's sequence word picks the foot that stays planted
     if (*G.pEm->pNow_seq & 0x2000)
     {
         Em10_Foot_set(0, 1);
@@ -1066,6 +1102,8 @@ static VOID Em10_mv02_br(VOID)
     UCHAR sca;    // Sca_info of the zombie
 
     sca = G.pEm->Sca_info;
+    // a touched collision entry with step bits (bit 0: one floor up, bit 1: a drop) whose direction
+    // is within 0x200 of the heading: bit 0 goes to the climb (10), else to the drop (9)
     if ((sca & 3) && ((((sca & 0xF0) << 4) - G.pEm->Cdir_y + 0x200) & 0xFFF) < 0x400)
     {
         *(ULONG*)&G.pEm->Routine_0 = (((sca & 1) + 9) << 8) | 1;
@@ -1078,6 +1116,9 @@ static VOID Em10_mv02_br(VOID)
             *(ULONG*)&G.pEm->Routine_0 = 0x701;
         }
     }
+    // "In reach": the player is free to be grabbed, within 1200 and 0x200 of the heading, on the same
+    // floor. Cdir_ck is 1 when he faces the way the zombie does, so Routine_1 3 is a grab from the
+    // front and 4 from behind
     if (!G.Player.Damage_flg)
     {
         if (EM10_FREE(G.pEm)->Pl_dist < 1200 && !Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x200))
@@ -1108,7 +1149,7 @@ static VOID Em10_mv02(VOID)
     if (G.pEm->Routine_2 == 0)
     {
         G.pEm->Routine_2 = 1;
-        G.pEm->unk09E = (Rnd() & 0xF) + 8;
+        G.pEm->unk09E = (Rnd() & 0xF) + 8;    // turn rate of the sway
         G.pEm->Move_no = EM10_FREE(G.pEm)->Walk_no;
         G.pEm->Move_cnt = Rnd() & 0x1F;
         G.pEm->Hokan_flg = 0xF;
@@ -1116,7 +1157,7 @@ static VOID Em10_mv02(VOID)
         {
             Snd_se_enem((Rnd() & 1) ? 4 : 5);
         }
-        G.pEm->Sc_id &= ~EM10_SC_DOWN;
+        G.pEm->Type &= ~EM10_SC_DOWN;
         if (G.Enemy_num >= 5)
         {
             EM10_FREE(G.pEm)->Turn_no = Em10_turn_no_tbl00[Rnd() & 0x1F];
@@ -1125,19 +1166,23 @@ static VOID Em10_mv02(VOID)
         {
             EM10_FREE(G.pEm)->Turn_no = Em10_turn_no_tbl01[Rnd() & 0x1F];
         }
+        // Turn_no 2 hands over to Em10_mv13 from the next frame. The rest of this frame still reads
+        // row 2 of Em10_turn_tbl, which has only rows 0 and 1
         if (EM10_FREE(G.pEm)->Turn_no == 2)
         {
             G.pEm->Routine_1 = 0x13;
             G.pEm->Routine_2 = 0;
         }
-        G.pEm->unk09F = Rnd() & 0x1F;
+        G.pEm->unk09F = Rnd() & 0x1F;    // step of the sway
         G.pEm->Timer0 = Em10_turn_tbl[EM10_FREE(G.pEm)->Turn_no][(SCHAR)G.pEm->unk09F].Time;
     }
+    // a negative turn makes Goto00_xz turn away from the destination
     turn = (SCHAR)G.pEm->unk09E * Em10_turn_tbl[EM10_FREE(G.pEm)->Turn_no][(SCHAR)G.pEm->unk09F].Turn;
     Goto00_xz(G.pEm->Dest_x, G.pEm->Dest_z, turn);
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x100);
     if (G.pEm->Timer0-- == 0)
     {
+        // next step; the heading jumps by +turn or -turn at random
         if ((SCHAR)++G.pEm->unk09F >= 32)
         {
             G.pEm->unk09F = 0;
@@ -1167,9 +1212,12 @@ static VOID Em10_mv03(VOID)
     ENEMY_WORK* em;    // zombie run into while pushed back
     INT count;         // frames of the bite left
 
+    // Zombie sub motions 0-2 (from the front) and 3-5 (from behind): take hold, bite, push off.
+    // Steps 1, 3 and 5 place the zombie from the motion's null point, relative to the base
+    // position that it shares with the player (Set_base_pos)
     switch (G.pEm->Routine_2)
     {
-    case 0:
+    case 0:    // take hold of the player and put him in his damage routine
         G.pEm->Routine_2 = 1;
         G.pEm->Move_no = (G.pEm->Routine_1 - 3) * 3;
         G.pEm->Move_cnt = 0;
@@ -1178,19 +1226,21 @@ static VOID Em10_mv03(VOID)
         Set_base_pos((ENEMY_WORK*)&G.Player);
         G.pEm->Be_flg |= 0x1000;
         G.Player.Be_flg |= 0x1000;
+        // Routine_0 5 (damaged by an enemy), Routine_1 0 or 1; he plays the zombie's second sub motions
         *(ULONG*)&G.Player.Routine_0 = ((G.pEm->Routine_1 - 3) << 8) | 5;
         G.Player.pSub1_kan_t_ptr = G.pEm->pSub1_kan_t_ptr;
         G.Player.pSub1_seq_t_ptr = G.pEm->pSub1_seq_t_ptr;
         G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
         Goto00((VECTOR*)&G.Player.Pos_x, 0x800);
-        EM10_FREE(G.pEm)->Flg |= EM10_FLG_GRAB;
+        EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_GRAB;
         Snd_se_enem(4);
         // fall through
     case 1:
         Null_pos_set(G.pEm, (UCHAR*)G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr);
+        // Joint_move returns 1 when the motion ends, which moves on to the next step
         G.pEm->Routine_2 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
         break;
-    case 2:
+    case 2:    // start of the bite: Timer0 is the bite time, unk09E the limit before the kill
         G.pEm->Move_no = (G.pEm->Routine_1 - 3) * 3 + 1;
         G.pEm->Timer0 = 110;
         if (G.Room_enemy_flg & EM10_ROOM_BITE)
@@ -1201,7 +1251,7 @@ static VOID Em10_mv03(VOID)
         G.pEm->unk09E = 100;
         G.Player.Life -= 10;
         // fall through
-    case 3:
+    case 3:    // biting: each time the motion ends, more damage and blood at a hand
         Null_pos_set(G.pEm, (UCHAR*)G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr);
         if (Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200))
         {
@@ -1214,11 +1264,13 @@ static VOID Em10_mv03(VOID)
             }
             Esp_call(0x1500, G.pEm->Cdir_y, &parts->Workm, &Em10_zero_ofs);
         }
+        // a newly pressed direction or face button takes 5 more off the bite time
         G.pEm->Timer0 -= Gacha_ch() * 5 + 1;
         if (G.pEm->Timer0 < 0)
         {
-            G.Player.Routine_2 = G.pEm->Routine_2 = 4;
+            G.Player.Routine_2 = G.pEm->Routine_2 = 4;    // both go on to the push off
         }
+        // the kill comes after this test, so it wins when both happen on one frame
         count = G.pEm->unk09E;
         G.pEm->unk09E = count - 1;
         if (count == 0 || G.Player.Life < 0)
@@ -1226,7 +1278,7 @@ static VOID Em10_mv03(VOID)
             *(ULONG*)&G.pEm->Routine_0 = ((G.pEm->Routine_1 + 2) << 8) | 1;
         }
         break;
-    case 4:
+    case 4:    // the bite is broken off
         G.pEm->Move_no = (G.pEm->Routine_1 - 3) * 3 + 2;
         G.pEm->Routine_2 = 5;
         G.pEm->Move_cnt = 0;
@@ -1234,26 +1286,28 @@ static VOID Em10_mv03(VOID)
         Snd_se_enem(7);
         EM10_FREE(G.pEm)->Bite_timer = 90;
         G.Room_enemy_flg |= EM10_ROOM_BITE;
-        EM10_FREE(G.pEm)->Flg &= ~EM10_FLG_GRAB;
+        EM10_FREE(G.pEm)->Etc_flg &= ~EM10_FLG_GRAB;
         Snd_se_enem(7);
         // fall through
-    case 5:
+    case 5:    // pushed off, up to frame 24
         Null_pos_set(G.pEm, (UCHAR*)G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr);
         G.pEm->Routine_2 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
         if (G.pEm->Move_cnt == 24)
         {
             G.pEm->Routine_2 = 6;
         }
+        // knock back an enemy it ran into (Em10_mv0b). Only life, EM10_SC_DOWN and EM10_FLG_GRAB are
+        // tested, not whether it is a zombie
         if ((G.pEm->At_hit_flg & AT_HIT_FLG_EM) && G.pEm->Move_cnt >= 8)
         {
             em = G.pEm->pAt_hit_em;
-            if (em->Life >= 0 && !(em->Sc_id & EM10_SC_DOWN) && !(EM10_FREE(em)->Flg & EM10_FLG_GRAB))
+            if (em->Life >= 0 && !(em->Type & EM10_SC_DOWN) && !(EM10_FREE(em)->Etc_flg & EM10_FLG_GRAB))
             {
                 *(ULONG*)&em->Routine_0 = 0xB01;
             }
         }
         break;
-    case 6:
+    case 6:    // stagger back with motion 0x11 played backward; unk09F counts the plays left
         G.pEm->Move_no = 0x11;
         G.pEm->Routine_2 = 7;
         G.pEm->Move_cnt = 0;
@@ -1261,7 +1315,7 @@ static VOID Em10_mv03(VOID)
         G.pEm->Spd_x = 50;
         G.pEm->unk09F = 1;
         G.Player.Damage_flg &= ~DAMAGE_FLG_BUSY;
-        G.pEm->unk09E = 2;
+        G.pEm->unk09E = 2;    // slow down by 2 a frame, to 10
         // fall through
     case 7:
         G.pEm->unk09F -= Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 1, 0x100);
@@ -1349,6 +1403,7 @@ static VOID Em10_mv07(VOID)
     {
         *(ULONG*)&G.pEm->Routine_0 = 0x201;
         Goto00((VECTOR*)&G.Player.Pos_x, 0x80);
+        // Em10_mv02's set-up runs next and sets unk09E and unk09F anew
         G.pEm->unk09E = (Rnd() & 0x1F) + 8;
         G.pEm->unk09F = (Rnd() & 1) + 1;
     }
@@ -1394,10 +1449,13 @@ static VOID Em10_mv08(VOID)
         }
     }
     Goto00_xz(G.pEm->Dest_x, G.pEm->Dest_z, 0x40);
+    // Only Routine_1 changes: Em10_mv02 finds Routine_2 1 and keeps the turn rate, Turn_no, step
+    // and Timer0 as they are left
     if (G.pEm->Timer0-- == 0)
     {
         G.pEm->Routine_1 = 2;
     }
+    // two motion frames a frame, plus a step forward at Spd_x
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
     if (*G.pEm->pNow_seq & 0x2000)
@@ -1424,6 +1482,7 @@ static VOID Em10_mv09_br(VOID)
 
 static VOID Em10_mv09(VOID)
 {
+    // sub motions: 0x17 starts the fall, 0x18 repeats while falling, 0x19 lands
     switch (G.pEm->Routine_2)
     {
     case 0:
@@ -1442,7 +1501,7 @@ static VOID Em10_mv09(VOID)
     case 3:
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
         break;
-    case 4:
+    case 4:    // Em10_mv09_br sets this step once Down_cnt bit 15 (falling) is clear
         G.pEm->Routine_2 = 5;
         G.pEm->Move_no = 0x19;
         G.pEm->Move_cnt = 1;
@@ -1457,8 +1516,8 @@ static VOID Em10_mv09(VOID)
         *(ULONG*)&G.pEm->Routine_0 = 0x201;
         G.pEm->Damage_flg = 0;
         G.pEm->Neck_flg = 0;
-        EM10_FREE(G.pEm)->Down_life = 3;
-        G.pEm->Sc_id &= ~EM10_SC_DOWN;
+        EM10_FREE(G.pEm)->Dm_cnt = 3;
+        G.pEm->Type &= ~EM10_SC_DOWN;
         break;
     }
 }
@@ -1479,7 +1538,7 @@ static VOID Em10_mv0a(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
         // fall through
-    case 1:
+    case 1:    // face the step, 0x10 a frame: Sca_info bits 4-7 are the direction toward it
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
         turn = Goto01_ck((G.pEm->Sca_info & 0xF0) << 4, 0x10);
         G.pEm->Cdir_y += turn;
@@ -1496,7 +1555,7 @@ static VOID Em10_mv0a(VOID)
         G.pEm->Spd_x = 1140;
         G.pEm->Cdir_y = (G.pEm->Sca_info & 0xF0) << 4;
         // fall through
-    case 3:
+    case 3:    // the climbing motion; at frame 70 the shadow goes to the floor above
         if (G.pEm->Move_cnt == 70)
         {
             G.pEm->Kage.unk00 = 1140;
@@ -1504,6 +1563,7 @@ static VOID Em10_mv0a(VOID)
         }
         if (Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200))
         {
+            // now move the work itself: one floor up, and Spd_x (1140) forward
             G.pEm->nFloor++;
             G.pEm->Pos_y -= 1800;
             *(ULONG*)&G.pEm->Routine_0 = 1;
@@ -1528,7 +1588,7 @@ static VOID Em10_mv00_br_type01(VOID)
     }
     if (G.pEm->Sce_flg & 0x2000)
     {
-        if (!(EM10_FREE(G.pEm)->Flg & EM10_FLG_NO_MV06))
+        if (!(EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_NO_MV06))
         {
             *(ULONG*)&G.pEm->Routine_0 = 0x601;
         }
@@ -1546,6 +1606,7 @@ static VOID Em10_mv00_type01(VOID)
         G.pEm->Hokan_flg = 0xF;
         EM10_FREE(G.pEm)->Sca_attr = 8;
     }
+    // it turns only on the motion frames with sequence bit 16
     if (*G.pEm->pNow_seq & 0x10000)
     {
         Goto00_xz(G.pEm->Dest_x, G.pEm->Dest_z, 0x10);
@@ -1555,18 +1616,19 @@ static VOID Em10_mv00_type01(VOID)
     {
         Snd_se_enem(2);
     }
+    // sequence bit 13 picks the hand that pulls; it is held where it is, which moves the body
     if (!G.pEm->Hokan_flg)
     {
         if (*G.pEm->pNow_seq & 0x2000)
         {
-            if (!(EM10_FREE(G.pEm)->Flg & EM10_FLG_HAND1_FREE))
+            if (!(EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_HAND1_FREE))
             {
                 Em10_Hand_set(0, 1);
             }
         }
         else
         {
-            if (!(EM10_FREE(G.pEm)->Flg & EM10_FLG_HAND0_FREE))
+            if (!(EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_HAND0_FREE))
             {
                 Em10_Hand_set(0, 0);
             }
@@ -1587,7 +1649,7 @@ static VOID Em10_mv0b(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
         G.pEm->Spd_x = 300;
-        G.pEm->unk09E = 50;
+        G.pEm->unk09E = 50;    // slow down by 50 a frame, to 10
         Snd_se_enem(0);
         G.Player.Damage_flg &= ~DAMAGE_FLG_BUSY;
     }
@@ -1637,11 +1699,11 @@ static VOID Em10_mv00_type04(VOID)
 {
     switch (G.pEm->Routine_2)
     {
-    case 0:
+    case 0:    // lie still; a branch routine moves on to step 1 or 2
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY;
         G.pEm->Neck_flg = NECK_FLG_DISABLE;
         break;
-    case 1:
+    case 1:    // wait, then get up with the motion left in Move_no (step 2)
         if (G.pEm->Timer0-- == 0)
         {
             G.pEm->Routine_2 = 2;
@@ -1652,7 +1714,7 @@ static VOID Em10_mv00_type04(VOID)
         G.pEm->Routine_2 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x100);
         break;
     case 3:
-        G.pEm->Sc_id = 0;
+        G.pEm->Type = 0;
         *(ULONG*)&G.pEm->Routine_0 = 0x201;
         G.pEm->Damage_flg &= ~DAMAGE_FLG_BUSY;
         G.pEm->Neck_flg = 0;
@@ -1671,6 +1733,8 @@ static VOID Em10_mv01_type01(VOID)
     PARTS_W* parts;              // the part that bleeds
     INT count;                   // frames of the bite left
 
+    // sub motions 0x1B (take hold), 0x1C (bite) and 0x1D (the end); steps 0-5 are as in Em10_mv03,
+    // and step 6 leaves the zombie dead
     switch (G.pEm->Routine_2)
     {
     case 0:
@@ -1688,7 +1752,7 @@ static VOID Em10_mv01_type01(VOID)
         G.Player.pSub1_seq_t_ptr = G.pEm->pSub1_seq_t_ptr;
         G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
         Goto00((VECTOR*)&G.Player.Pos_x, 0x800);
-        EM10_FREE(G.pEm)->Flg |= EM10_FLG_GRAB;
+        EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_GRAB;
         Snd_se_enem(4);
         // fall through
     case 1:
@@ -1728,11 +1792,11 @@ static VOID Em10_mv01_type01(VOID)
         G.pEm->unk09E = count - 1;
         if (count == 0 || G.Player.Life < 0)
         {
-            G.pEm->Routine_1 += 2;
+            G.pEm->Routine_1 += 2;    // the killing bite, Em10_mv03_type01
             G.pEm->Routine_2 = 0;
         }
         break;
-    case 4:
+    case 4:    // the bite is broken off; the zombie dies at the end of this motion
         G.pEm->Move_no = 0x1D;
         G.pEm->Routine_2 = 5;
         G.pEm->Move_cnt = 0;
@@ -1744,6 +1808,7 @@ static VOID Em10_mv01_type01(VOID)
     case 5:
         Null_pos_set(G.pEm, (UCHAR*)G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr);
         G.pEm->Routine_2 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
+        // frame 25: the player's Id bit 2 chooses between blowing the head apart and sending it flying
         if (!(G.Player.Id & 4))
         {
             if (G.pEm->Move_cnt == 25)
@@ -1751,6 +1816,7 @@ static VOID Em10_mv01_type01(VOID)
                 G.pEm->Neck_flg = NECK_FLG_DISABLE;
                 parts = &G.pEm->pSin_parts_ptr[Em10_head_parts_tbl[G.pEm->Id - 0x10]];
                 Esp_call(0x2000, G.pEm->Cdir_y, &parts->Workm, &ofs);
+                // the blown apart part, as Em10_Bomb_parts does it, in a darker red
                 parts->Be_flg |= 0x4A;
                 parts->Poly_rgb = 0x6F;
                 parts->Free.Bomb.unk00 = 0;
@@ -1766,7 +1832,7 @@ static VOID Em10_mv01_type01(VOID)
         {
             if (G.pEm->Move_cnt == 25)
             {
-                EM10_FREE(G.pEm)->Flg |= EM10_FLG_HEAD_CUT;
+                EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_HEAD_CUT;
                 Snd_se_enem(9);
                 if (Rnd() & 1)
                 {
@@ -1780,9 +1846,9 @@ static VOID Em10_mv01_type01(VOID)
         }
         break;
     case 6:
-        G.pEm->Be_flg |= 2;
+        G.pEm->Be_flg |= 2;    // Oba_ck_hit skips a work with bit 1: nothing pushes it any more
         G.pEm->Life = -1;
-        *(USHORT*)&G.pEm->Routine_0 = 7;
+        *(USHORT*)&G.pEm->Routine_0 = 7;    // Routine_0 7 (Em10_Dead), Routine_1 0
         break;
     }
 }
@@ -1796,20 +1862,23 @@ static VOID Em10_Kubigoro(VOID)
     PARTS_W* parts;                    // the head
     SHORT ground;                      // floor height under the head
 
-    if (EM10_FREE(G.pEm)->Flg & (EM10_FLG_HEAD_CUT | EM10_FLG_HEAD_FLY))
+    if (EM10_FREE(G.pEm)->Etc_flg & (EM10_FLG_HEAD_CUT | EM10_FLG_HEAD_FLY))
     {
         parts = &G.pEm->pSin_parts_ptr[Em10_head_parts_tbl[G.pEm->Id - 0x10]];
-        if (EM10_FREE(G.pEm)->Flg & EM10_FLG_HEAD_CUT)
+        if (EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_HEAD_CUT)
         {
             G.pEm->Neck_flg = NECK_FLG_DISABLE;
+            // with part flag 0x40 the head keeps its world matrix: it is moved here instead of by
+            // its parent
             parts->Be_flg |= 0x40;
-            EM10_FREE(G.pEm)->Flg &= ~EM10_FLG_HEAD_CUT;
-            EM10_FREE(G.pEm)->Flg |= EM10_FLG_HEAD_FLY;
+            EM10_FREE(G.pEm)->Etc_flg &= ~EM10_FLG_HEAD_CUT;
+            EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_HEAD_FLY;
             m = GsIDMATRIX;
-            RotMatrixY(G.pEm->Cdir_y + 0x800, &m);
+            RotMatrixY(G.pEm->Cdir_y + 0x800, &m);    // +x is forward, so the head flies back
             ApplyMatrixSV(&m, &spd, (SVECTOR*)&parts->Spd_x);
-            parts->Timer1 = 6;
+            parts->Timer1 = 6;    // floor contacts left before it stops
         }
+        // spin it about its own axes
         m = GsIDMATRIX;
         RotMatrixZ(0x80, &m);
         RotMatrixX(0x40, &m);
@@ -1819,6 +1888,8 @@ static VOID Em10_Kubigoro(VOID)
         parts->Workm.t[1] += parts->Spd_y;
         parts->Workm.t[2] += parts->Spd_z;
         ground = Floor_high_ck((VECTOR*)parts->Workm.t, 100, &hit);
+        // step flag (a step up, or floor type bits 0x600): back to the old position, with the speed in x
+        // and z reversed
         if (hit)
         {
             *(VECTOR*)parts->Workm.t = pos;
@@ -1829,7 +1900,8 @@ static VOID Em10_Kubigoro(VOID)
             Esp_call(0x1000, G.pEm->Cdir_y, &parts->Workm, &pos);
             Snd_se_enem(1);
         }
-        parts->Spd_y += 50;
+        parts->Spd_y += 50;    // gravity (y points down)
+        // below the floor: bounce with half the speed along it and a quarter of the fall speed
         if (ground < parts->Workm.t[1])
         {
             parts->Workm.t[1] = ground;
@@ -1841,7 +1913,7 @@ static VOID Em10_Kubigoro(VOID)
             Snd_se_enem(1);
             if (parts->Timer1-- == 0)
             {
-                EM10_FREE(G.pEm)->Flg &= ~EM10_FLG_HEAD_FLY;
+                EM10_FREE(G.pEm)->Etc_flg &= ~EM10_FLG_HEAD_FLY;
             }
         }
     }
@@ -1919,7 +1991,7 @@ static VOID Em10_mv05_type01(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
     }
-    EM10_FREE(G.pEm)->Flg &= ~EM10_FLG_SIGHT;
+    EM10_FREE(G.pEm)->Etc_flg &= ~EM10_FLG_SIGHT;
     Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
 }
 
@@ -1944,7 +2016,7 @@ static VOID Em10_mv0c(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
         // fall through
-    case 1:
+    case 1:    // Joint_move's third argument 1 plays the motion backward
         Goto00_xz(G.pEm->Dest_x, G.pEm->Dest_z, 0x20);
         G.pEm->Routine_2 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 1, 0x200);
         break;
@@ -1953,7 +2025,7 @@ static VOID Em10_mv0c(VOID)
         G.pEm->Move_no = (Rnd() & 1) + 0x27;
         // fall through
     case 3:
-        EM10_FREE(G.pEm)->Flg &= ~EM10_FLG_SIGHT;
+        EM10_FREE(G.pEm)->Etc_flg &= ~EM10_FLG_SIGHT;
         if (Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200))
         {
             G.pEm->Routine_2 = 2;
@@ -2008,7 +2080,7 @@ static VOID Em10_mv00_type0c(VOID)
         G.pEm->Timer0 = 0;
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY;
         // fall through
-    case 1:
+    case 1:    // fall; Timer0 is the speed along y, gaining 30 a frame
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
         G.pEm->Pos_y += G.pEm->Timer0;
         G.pEm->Timer0 += 30;
@@ -2022,7 +2094,7 @@ static VOID Em10_mv00_type0c(VOID)
             }
         }
         break;
-    case 2:
+    case 2:    // steps 2-4: land and stand up
         G.pEm->Routine_2 = 3;
         G.pEm->Move_no = 0x19;
         G.pEm->Move_cnt = 1;
@@ -2033,10 +2105,10 @@ static VOID Em10_mv00_type0c(VOID)
         break;
     case 4:
         *(ULONG*)&G.pEm->Routine_0 = 0x201;
-        G.pEm->Sc_id = 0;
+        G.pEm->Type = 0;
         G.pEm->Damage_flg &= ~DAMAGE_FLG_BUSY;
         break;
-    case 5:
+    case 5:    // steps 5-7: the legs are blown apart below parts 1 and 4
         G.pEm->Routine_2 = 6;
         G.pEm->Move_no = 0x1F;
         G.pEm->Move_cnt = 0;
@@ -2052,9 +2124,9 @@ static VOID Em10_mv00_type0c(VOID)
         parts0[1].Be_flg |= 0x80;
         if (Rnd() & 1)
         {
-            parts0[1].Scale_x = 0x5F4;
-            parts0[1].Scale_y = 0xC18;
-            parts0[1].Scale_z = 0x5F4;
+            parts0[1].Size_x = 0x5F4;
+            parts0[1].Size_y = 0xC18;
+            parts0[1].Size_z = 0x5F4;
             parts0[1].Be_flg |= 0x400;
         }
         parts1 = G.pEm->pSin_parts_ptr;
@@ -2063,9 +2135,9 @@ static VOID Em10_mv00_type0c(VOID)
         parts1[4].Be_flg |= 0x80;
         if (Rnd() & 1)
         {
-            parts1[4].Scale_x = 0x5F4;
-            parts1[4].Scale_y = 0xC18;
-            parts1[4].Scale_z = 0x5F4;
+            parts1[4].Size_x = 0x5F4;
+            parts1[4].Size_y = 0xC18;
+            parts1[4].Size_z = 0x5F4;
             parts1[4].Be_flg |= 0x400;
         }
         // fall through
@@ -2074,9 +2146,9 @@ static VOID Em10_mv00_type0c(VOID)
         break;
     case 7:
         G.pEm->Damage_flg &= ~DAMAGE_FLG_BUSY;
-        G.pEm->Sc_id = EM10_SC_DOWN | 1;
+        G.pEm->Type = EM10_SC_DOWN | 1;
         *(ULONG*)&G.pEm->Routine_0 = 1;
-        EM10_FREE(G.pEm)->Flg |= EM10_FLG_NO_MV06;
+        EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_NO_MV06;
         break;
     }
 }
@@ -2095,8 +2167,8 @@ static VOID Em10_mv10(VOID)
         G.pEm->Move_cnt = Rnd() & 3;
         G.pEm->Routine_2 = 1;
         G.pEm->Hokan_flg = 0xF;
-        G.pEm->unk09F = 0;
-        if (!(G.pEm->Sc_id & EM10_SC_DOWN))
+        G.pEm->unk09F = 0;    // 1: play backward, lying down
+        if (!(G.pEm->Type & EM10_SC_DOWN))
         {
             G.pEm->unk09F = 1;
         }
@@ -2106,12 +2178,12 @@ static VOID Em10_mv10(VOID)
                                        (SCHAR)G.pEm->unk09F, 0x100);
         break;
     case 2:
-        G.pEm->Sc_id = 0;
+        G.pEm->Type = 0;
         *(ULONG*)&G.pEm->Routine_0 = 0x201;
         EM10_FREE(G.pEm)->Sca_attr = 4;
         if (*(SCHAR*)&G.pEm->unk09F)
         {
-            G.pEm->Sc_id = EM10_SC_DOWN | 1;
+            G.pEm->Type = EM10_SC_DOWN | 1;
             *(ULONG*)&G.pEm->Routine_0 = 1;
             EM10_FREE(G.pEm)->Sca_attr = 8;
         }
@@ -2126,6 +2198,7 @@ static VOID Em10_mv11_br(VOID)
 
 static VOID Em10_mv11(VOID)
 {
+    // steps: 0-1 fall (motion 0xB), 2-3 lie, 4-5 get up (motion 0x12), 6 walk again
     switch (G.pEm->Routine_2)
     {
     case 0:
@@ -2139,15 +2212,15 @@ static VOID Em10_mv11(VOID)
             Snd_se_enem((Rnd() & 1) ? 5 : 8);
         }
         G.pEm->Neck_flg = NECK_FLG_DISABLE;
-        EM10_FREE(G.pEm)->Down_life = 0x80;
-        G.pEm->Sc_id |= EM10_SC_DOWN;
+        EM10_FREE(G.pEm)->Dm_cnt = 0x80;
+        G.pEm->Type |= EM10_SC_DOWN;
         // fall through
     case 1:
         G.pEm->Routine_2 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x100);
         Em10_Foot_set(0, 0);
         break;
     case 2:
-        G.pEm->Sc_id |= EM10_SC_DOWN;
+        G.pEm->Type |= EM10_SC_DOWN;
         G.pEm->Routine_2 = 3;
         G.pEm->Timer0 = Em10_wait_tbl[Rnd() & 0xF] * 30;
         G.pEm->Damage_flg &= ~DAMAGE_FLG_BUSY;
@@ -2174,17 +2247,17 @@ static VOID Em10_mv11(VOID)
         G.pEm->Routine_2 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x100);
         break;
     case 6:
-        G.pEm->Sc_id &= ~EM10_SC_DOWN;
+        G.pEm->Type &= ~EM10_SC_DOWN;
         *(ULONG*)&G.pEm->Routine_0 = 0x201;
         G.pEm->Damage_flg &= ~DAMAGE_FLG_BUSY;
-        EM10_FREE(G.pEm)->Down_life = (Rnd() & 3) + 4;
+        EM10_FREE(G.pEm)->Dm_cnt = (Rnd() & 3) + 4;
         break;
     }
 }
 
 static VOID Em10_mv12_br(VOID)
 {
-    if ((G.pEm->Sc_id & 0x1F) == 0xF && G.pEm->Routine_2 == 1)
+    if ((G.pEm->Type & 0x1F) == 0xF && G.pEm->Routine_2 == 1)
     {
         G.pEm->Routine_2 = 2;
     }
@@ -2268,6 +2341,7 @@ static VOID Em10_mv13(VOID)
 {
     SHORT turn;    // turn of this frame
 
+    // the sway of Em10_mv02, with this routine's own table of 16 steps
     if (G.pEm->Routine_2 == 0)
     {
         G.pEm->Routine_2 = 1;
@@ -2310,22 +2384,22 @@ static VOID Em10_dm_sub00(VOID)
 
 static VOID Em10_dm_sub01(VOID)
 {
-    EM10_FREE(G.pEm)->Down_life -= 1;
+    EM10_FREE(G.pEm)->Dm_cnt -= 1;
 }
 
 static VOID Em10_dm_sub02(VOID)
 {
-    EM10_FREE(G.pEm)->Down_life -= 2;
+    EM10_FREE(G.pEm)->Dm_cnt -= 2;
 }
 
 static VOID Em10_dm_sub03(VOID)
 {
-    EM10_FREE(G.pEm)->Down_life -= 3;
+    EM10_FREE(G.pEm)->Dm_cnt -= 3;
 }
 
 static VOID Em10_Damage(VOID)
 {
-    if (G.pEm->Sc_id & EM10_SC_DOWN)
+    if (G.pEm->Type & EM10_SC_DOWN)
     {
         if (G.pEm->Routine_1 != 18 && G.pEm->Routine_1 != 19)
         {
@@ -2339,7 +2413,7 @@ static VOID Em10_Damage(VOID)
     else
     {
         Em10_dm_tbl[G.pEm->Routine_1][G.pEm->Routine_2]();
-        if (EM10_FREE(G.pEm)->Down_life < 0 && !(G.pEm->Sc_id & EM10_SC_DOWN))
+        if (EM10_FREE(G.pEm)->Dm_cnt < 0 && !(G.pEm->Type & EM10_SC_DOWN))
         {
             G.pEm->Routine_0 = 1;
             G.pEm->Routine_1 = 0x11;
@@ -2354,6 +2428,8 @@ static VOID Em10_dm00(VOID)
     INT count;         // frames left of the swing
 
     parts = &G.pEm->pSin_parts_ptr[7];
+    // The swing is added to part 7's z angle after Joint_move, which rebuilds it each frame. Timer0 is
+    // the offset: 0, -128, -256 in steps 0-1, then -384, -256, -128 in steps 2-3
     switch (G.pEm->Routine_3)
     {
     case 0:
@@ -2402,6 +2478,8 @@ static VOID Em10_dm00(VOID)
         G.pEm->unk09E = count - 1;
         if (count == 0)
         {
+            // Routine_1 2 with Routine_2 1: Em10_mv02 skips its set-up, which is done here, with a
+            // wider range of turn rates
             *(ULONG*)&G.pEm->Routine_0 = 0x10201;
             G.pEm->unk09E = (Rnd() & 0x1F) + 8;
             G.pEm->Move_no = EM10_FREE(G.pEm)->Walk_no;
@@ -2427,6 +2505,7 @@ static VOID Em10_dm00(VOID)
                 Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
                 *(ULONG*)&G.pEm->Routine_0 = 0x801;
             }
+            // the player faces the way the zombie does: turn toward him (Em10_mv07)
             if (Cdir_ck((ENEMY_WORK*)&G.Player))
             {
                 *(ULONG*)&G.pEm->Routine_0 = 0x701;
@@ -2567,12 +2646,12 @@ static VOID Em10_dm03(VOID)
     if (G.pEm->Routine_3 == 0)
     {
         G.pEm->Routine_3 = 1;
-        G.pEm->unk09F = G.pEm->Damage_flg >> 7;
-        G.pEm->Move_no = *(SCHAR*)&G.pEm->unk09F * -1 + 0x10;
+        G.pEm->unk09F = G.pEm->Damage_flg >> 7;    // 1: hit from behind (DAMAGE_FLG_BEHIND)
+        G.pEm->Move_no = *(SCHAR*)&G.pEm->unk09F * -1 + 0x10;    // motion 0x10, or 0xF from behind
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 3;
         G.pEm->Spd_x = 100;
-        G.pEm->unk09E = 12;
+        G.pEm->unk09E = 12;    // taken off Spd_x each frame; itself drops by 1 a frame to 0
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY;
         parts = G.pEm->pSin_parts_ptr;
         Esp_call(0x2000, G.pEm->Cdir_y, &parts->Workm, &Em10_dm_blood_ofs);
@@ -2596,7 +2675,7 @@ static VOID Em10_dm03(VOID)
             G.pEm->Routine_1 = 7;
         }
     }
-    Add_speedXZ(0x800 - ((SCHAR)G.pEm->unk09F << 11));
+    Add_speedXZ(0x800 - ((SCHAR)G.pEm->unk09F << 11));    // backwards, or forwards when hit from behind
     G.pEm->Spd_x -= (SCHAR)G.pEm->unk09E;
     G.pEm->unk09E--;
     if (*(SCHAR*)&G.pEm->unk09E < 0)
@@ -2617,7 +2696,8 @@ static VOID Em10_dm_down00(VOID)
         Esp_call(0x1500, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[7].Workm, &Em10_dm_blood_ofs2);
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY;
         Snd_se_enem(6);
-        if (EM10_FREE(G.pEm)->Down_life == 0x80)
+        // lying knocked down: go back to Em10_mv11 at its get-up step
+        if (EM10_FREE(G.pEm)->Dm_cnt == 0x80)
         {
             G.pEm->Routine_0 = 1;
             G.pEm->Routine_1 = 0x11;
@@ -2629,7 +2709,7 @@ static VOID Em10_dm_down00(VOID)
         break;
     case 2:
         *(ULONG*)&G.pEm->Routine_0 = 1;
-        if ((G.pEm->Sc_id & 0x1F) == 3)
+        if ((G.pEm->Type & 0x1F) == 3)
         {
             G.pEm->Routine_1 = 5;
         }
@@ -2659,7 +2739,7 @@ static VOID Em10_dm_down01(VOID)
         break;
     case 2:
         *(ULONG*)&G.pEm->Routine_0 = 1;
-        if ((G.pEm->Sc_id & 0x1F) == 3)
+        if ((G.pEm->Type & 0x1F) == 3)
         {
             G.pEm->Routine_1 = 5;
         }
@@ -2670,7 +2750,7 @@ static VOID Em10_dm_down01(VOID)
 
 static VOID Em10_Die(VOID)
 {
-    if (G.pEm->Sc_id & EM10_SC_DOWN)
+    if (G.pEm->Type & EM10_SC_DOWN)
     {
         Em10_die_down();
     }
@@ -2712,6 +2792,8 @@ static VOID Em10_die00(VOID)
             Snd_se_enem(8);
         }
         G.pEm->Neck_flg = NECK_FLG_DISABLE;
+        // the defeated flag, by the number of the placement record; with it set Sce_em_set places a
+        // body instead of the enemy
         if (G.SaveData.Stage_no < 3)
         {
             Flg_on(G.SaveData.Enemy_flg, G.pEm->Em_set_flg);
@@ -2727,7 +2809,7 @@ static VOID Em10_die00(VOID)
     case 2:
         if (!(Rnd() & 7))
         {
-            *(USHORT*)&G.pEm->Routine_2 = 4;
+            *(USHORT*)&G.pEm->Routine_2 = 4;    // Routine_2 4, Routine_3 0: Em10_die03
             return;
         }
         G.pEm->Be_flg |= 2;
@@ -2763,6 +2845,7 @@ static VOID Em10_die01(VOID)
         parts = &G.pEm->pSin_parts_ptr[Em10_head_parts_tbl[G.pEm->Id - 0x10]];
         Esp_call(0x2000, G.pEm->Cdir_y, &parts->Workm, &Em10_die_blood_ofs);
         Esp_call(0x5002800, G.pEm->Cdir_y, &parts->Workm, &Em10_die_blood_ofs);
+        // the head bursts: as Em10_Bomb_parts, but the burst also rises (V0_y -50, gravity 3)
         parts->Be_flg |= 0x4A;
         parts->Poly_rgb = 0x8F;
         parts->Free.Bomb.unk00 = 0;
@@ -2773,6 +2856,7 @@ static VOID Em10_die01(VOID)
         parts->Free.Bomb.unk0A = 0;
         Snd_se_enem(9);
         G.pEm->Neck_flg = NECK_FLG_DISABLE;
+        // dark red on part 7
         torso = G.pEm->pSin_parts_ptr;
         torso[7].Free.Color.Color1 = 0x80;
         torso[7].Free.Color.Color2 = 0x20;
@@ -2815,7 +2899,8 @@ static VOID Em10_die02(VOID)
     {
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY;
         G.pEm->Routine_3 = 1;
-        G.pEm->unk09E = 40;
+        G.pEm->unk09E = 40;    // turn per frame toward the player
+        // unk09F counts the frames of the walk; Timer0 counts the further hits
         G.pEm->unk09F = (Rnd() & 0x3F) + 60;
         G.pEm->Move_no = EM10_FREE(G.pEm)->Walk_no;
         G.pEm->Move_cnt = Rnd() & 3;
@@ -2850,6 +2935,8 @@ static VOID Em10_die02(VOID)
             Flg_on(G.SaveData.Enemy_flg2, G.pEm->Em_set_flg);
         }
     }
+    // a weapon or blast that hits a busy enemy only sets DAMAGE_FLG_REHIT; the fifth such hit ends
+    // the walk
     if (G.pEm->Damage_flg & DAMAGE_FLG_REHIT)
     {
         Esp_call(0x2000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[7].Workm, &Em10_die_blood_ofs2);
@@ -2865,7 +2952,7 @@ static VOID Em10_die02(VOID)
     G.pEm->unk09F = count - 1;
     if (count == 0)
     {
-        *(USHORT*)&G.pEm->Routine_2 = 0x101;
+        *(USHORT*)&G.pEm->Routine_2 = 0x101;    // Routine_2 1, Routine_3 1
         G.pEm->Move_no = 0xB;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 0xF;
@@ -2885,6 +2972,8 @@ static VOID Em10_die03(VOID)
     ENEMY_WORK* em;    // the zombie, while the player's motion is stepped
     INT count;         // hits left before the zombie falls
 
+    // steps: 0-1 lie as if dead, 2-3 get up, 4-5 walk after the player, 6-8 fall and die,
+    // 9-10 grab him, 11 let him go. No step clears DAMAGE_FLG_BUSY, so hits only set DAMAGE_FLG_REHIT
     switch (G.pEm->Routine_3)
     {
     case 0:
@@ -2907,6 +2996,7 @@ static VOID Em10_die03(VOID)
         break;
     case 2:
         G.pEm->Routine_3 = 3;
+        // the get-up motion that matches the fall: 0x13 after 0xD, else 0x12
         if (G.pEm->Move_no == 0xD)
         {
             G.pEm->Move_no = 0x13;
@@ -2924,8 +3014,8 @@ static VOID Em10_die03(VOID)
         G.pEm->Hokan_flg = 7;
         G.pEm->Routine_3 = 5;
         G.pEm->Damage_flg &= ~DAMAGE_FLG_REHIT;
-        G.pEm->Timer0 = (Rnd() & 7) + 2;
-        G.pEm->unk09E = 4;
+        G.pEm->Timer0 = (Rnd() & 7) + 2;    // rounds of the walk motion left
+        G.pEm->unk09E = 4;    // further hits it takes before the one that fells it
         // fall through
     case 5:
         if (G.pEm->Damage_flg & DAMAGE_FLG_REHIT)
@@ -2999,7 +3089,7 @@ static VOID Em10_die03(VOID)
     case 10:
         Null_pos_set(G.pEm, (UCHAR*)G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr);
         // fall through
-    case 3:
+    case 3:    // the grab (from step 10) and the get-up (from step 2) both move on when the motion ends
         G.pEm->Routine_3 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
         break;
     case 11:
@@ -3015,6 +3105,7 @@ static VOID Em10_die03(VOID)
         {
             G.Player.Cdir_y += 0x800;
         }
+        // Joint_move works on G.pEm: make it the player to apply a frame of his motion now
         em = G.pEm;
         G.pEm = (ENEMY_WORK*)&G.Player;
         Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
@@ -3090,9 +3181,10 @@ static VOID Em10_die04(VOID)
         G.pEm->Neck_flg = NECK_FLG_DISABLE;
         if (!(G.pEm->Damage_flg & DAMAGE_FLG_HEAVY))
         {
-            *(USHORT*)&G.pEm->Routine_2 = 6;
+            *(USHORT*)&G.pEm->Routine_2 = 6;    // Routine_2 6, Routine_3 0: Em10_die00
             break;
         }
+        // dark red on part 7 and the root part
         torso = G.pEm->pSin_parts_ptr;
         torso[7].Free.Color.Color1 = 0x80;
         torso[7].Free.Color.Color2 = 0x20;
@@ -3103,13 +3195,16 @@ static VOID Em10_die04(VOID)
         parts->Be_flg |= 0x80;
         if ((Rnd() & 1) && G.pEm->Id != 0x13)
         {
-            parts->Scale_x = 0x5F4;
-            parts->Scale_y = 0x1000;
-            parts->Scale_z = 0x5F4;
+            parts->Size_x = 0x5F4;
+            parts->Size_y = 0x1000;
+            parts->Size_z = 0x5F4;
             parts->Be_flg |= 0x400;
         }
         Esp_call(0x2800, G.pEm->Cdir_y, &parts->Workm, &Em10_die_blood_ofs);
         Snd_se_enem(9);
+        // first outcome (steps 3-4): the head and the arms are blown apart. For each arm either its
+        // first part is thinned and the next one bursts, or the first one bursts and the next one is
+        // removed (Be_flg 0); the hand is removed. The part numbers are those of arms at 8-13
         if (Rnd() & 1)
         {
             G.pEm->Routine_3 = 3;
@@ -3118,9 +3213,9 @@ static VOID Em10_die04(VOID)
             parts = &sin[8];
             if (Rnd() & 1)
             {
-                sin[8].Scale_x = 0x5F4;
-                sin[8].Scale_y = 0xC18;
-                sin[8].Scale_z = 0x5F4;
+                sin[8].Size_x = 0x5F4;
+                sin[8].Size_y = 0xC18;
+                sin[8].Size_z = 0x5F4;
                 sin[8].Be_flg |= 0x400;
                 Em10_Bomb_parts(&G.pEm->pSin_parts_ptr[9]);
             }
@@ -3134,9 +3229,9 @@ static VOID Em10_die04(VOID)
             parts = &sin[11];
             if (Rnd() & 1)
             {
-                sin[11].Scale_x = 0x5F4;
-                sin[11].Scale_y = 0xC18;
-                sin[11].Scale_z = 0x5F4;
+                sin[11].Size_x = 0x5F4;
+                sin[11].Size_y = 0xC18;
+                sin[11].Size_z = 0x5F4;
                 sin[11].Be_flg |= 0x400;
                 Em10_Bomb_parts(&G.pEm->pSin_parts_ptr[12]);
             }
@@ -3161,16 +3256,19 @@ static VOID Em10_die04(VOID)
         {
             Snd_se_enem(!(Rnd() & 1) ? 8 : 6);
         }
+        // second outcome (steps 1-2): the upper body is cut off. Part 7 keeps its world matrix
+        // (flag 0x40) and is moved here, with the parts that hang from it following
         trunk = G.pEm->pSin_parts_ptr;
         trunk[7].Be_flg |= 0x40;
         v.vx = G.pEm->Pos_x - G.Player.Pos_x;
         v.vy = 0;
         v.vz = G.pEm->Pos_z - G.Player.Pos_z;
-        VectorNormalS(&v, (SVECTOR*)&trunk[7].Spd_x);
+        VectorNormalS(&v, (SVECTOR*)&trunk[7].Spd_x);    // unit vector, length 4096
         trunk[7].Spd_y = 80;
-        trunk[7].Timer1 = 3;
-        trunk[7].unk76 = 10;
-        trunk[7].unk82 = 8;
+        trunk[7].Timer1 = 3;    // floor contacts left before it stops falling
+        trunk[7].unk76 = 10;    // gravity added to Spd_y each frame
+        trunk[7].unk82 = 8;    // frames of spin left
+        // 512 a frame at first, away from the player, halved every frame
         trunk[7].Spd_x >>= 3;
         trunk[7].Spd_z >>= 3;
         Esp_call(0x2800, G.pEm->Cdir_y, &trunk[7].Workm, &Em10_die_blood_ofs);
@@ -3182,6 +3280,8 @@ static VOID Em10_die04(VOID)
         upper = G.pEm->pSin_parts_ptr;
         upper[7].Workm.t[0] += upper[7].Spd_x;
         upper[7].Workm.t[2] += upper[7].Spd_z;
+        // collide the flying upper body: put the work at its position for the push-out tests, take
+        // the result back into the part, then restore the work's position
         pos = *(VECTOR*)&G.pEm->Pos_x;
         *(VECTOR*)&G.pEm->Pos_x = *(VECTOR*)upper[7].Workm.t;
         parts = &upper[7];
@@ -3193,6 +3293,8 @@ static VOID Em10_die04(VOID)
         *(VECTOR*)&G.pEm->Pos_x = pos;
         upper[7].Spd_x >>= 1;
         upper[7].Spd_z >>= 1;
+        // Timer1 starts at 3 and is only counted down while above 0, so the else branch below is
+        // not reached from this set-up
         if (upper[7].Timer1 < 4)
         {
             if (upper[7].Timer1 == 0)
@@ -3225,6 +3327,8 @@ static VOID Em10_die04(VOID)
             }
             else
             {
+                // once the spin is over, parts 8 and 11, where the arms begin, stop taking their
+                // rotation from the motion (flag 0x200)
                 G.pEm->pSin_parts_ptr[8].Be_flg |= 0x200;
                 G.pEm->pSin_parts_ptr[11].Be_flg |= 0x200;
             }
@@ -3243,7 +3347,8 @@ static VOID Em10_die04(VOID)
             Em10_Foot_set(0, 0);
         }
         break;
-    case 2:
+    case 2:    // the work moves to the upper body and crawls on from there
+        // not hit from behind: turn the root part half a turn about z
         if (!(G.pEm->Damage_flg & DAMAGE_FLG_BEHIND))
         {
             parts = G.pEm->pSin_parts_ptr;
@@ -3251,6 +3356,7 @@ static VOID Em10_die04(VOID)
             parts->Cdir.vz = (parts->Cdir.vz + 0x800) & 0xFFF;
             RotMatrix(&parts->Cdir, &parts->M);
         }
+        // the legs keep their world matrices, so they stay where they lie
         G.pEm->pSin_parts_ptr[1].Be_flg |= 0x40;
         G.pEm->pSin_parts_ptr[2].Be_flg |= 0x40;
         G.pEm->pSin_parts_ptr[4].Be_flg |= 0x40;
@@ -3262,14 +3368,16 @@ static VOID Em10_die04(VOID)
         Esp_call(0x2000, G.pEm->Cdir_y, &legs[7].Workm, &Em10_die_blood_ofs);
         G.pEm->pSin_parts_ptr[8].Be_flg &= ~0x200;
         G.pEm->pSin_parts_ptr[11].Be_flg &= ~0x200;
-        G.pEm->Sc_id = EM10_SC_DOWN | 1;
+        G.pEm->Type = EM10_SC_DOWN | 1;
         *(ULONG*)&G.pEm->Routine_0 = 1;
         G.pEm->Life = 30;
         G.pEm->Damage_flg &= ~DAMAGE_FLG_BUSY;
-        EM10_FREE(G.pEm)->Flg |= EM10_FLG_NO_MV06;
+        EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_NO_MV06;
         break;
-    case 3:
+    case 3:    // head and arms gone: fall, sliding back (forward when hit from behind) and slowing
         G.pEm->Routine_3 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x100);
+        // ~Damage_flg >> 7 is -1, or -2 with DAMAGE_FLG_BEHIND (bit 7): the direction is -0x800,
+        // backwards, or -0x1000, a whole turn
         Add_speedXZ((~G.pEm->Damage_flg >> 7) << 11);
         G.pEm->Spd_x -= 20;
         if (G.pEm->Spd_x < 0)
@@ -3301,8 +3409,10 @@ static VOID Em10_die05(VOID)
         G.pEm->Move_no = 0xB;
         G.pEm->Move_cnt = Rnd() & 3;
         G.pEm->Hokan_flg = 0xF;
-        EM10_FREE(G.pEm)->Flg |= EM10_FLG_NO_MV06;
+        EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_NO_MV06;
         G.pEm->Neck_flg = NECK_FLG_DISABLE;
+        // blow the legs apart below parts 1 and 4, which turn dark red; half the time part 4 is
+        // removed (Be_flg 0)
         Em10_Bomb_parts(&G.pEm->pSin_parts_ptr[2]);
         Em10_Bomb_parts(&G.pEm->pSin_parts_ptr[3]);
         Em10_Bomb_parts(&G.pEm->pSin_parts_ptr[5]);
@@ -3325,7 +3435,7 @@ static VOID Em10_die05(VOID)
         G.pEm->Routine_3 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x100);
         break;
     case 2:
-        G.pEm->Sc_id = EM10_SC_DOWN | 1;
+        G.pEm->Type = EM10_SC_DOWN | 1;
         *(ULONG*)&G.pEm->Routine_0 = 1;
         G.pEm->Life = 30;
         G.pEm->Damage_flg &= ~DAMAGE_FLG_BUSY;
@@ -3348,7 +3458,7 @@ static VOID Em10_Bomb_parts(PARTS_W* pParts)
 
 static VOID Em10_die06(VOID)
 {
-    INT no;    // the set of parts that bleed
+    INT no;    // row of Em10_blood_parts_tbl
 
     switch (G.pEm->Routine_3)
     {
@@ -3450,11 +3560,13 @@ static VOID Em10_Foot_set(ULONG Mode, ULONG Foot_no)
     PARTS_W* sin;    // the body parts, then the foot
 
     sin = G.pEm->pSin_parts_ptr;
+    // chain the local matrices of the new pose (work, root, leg parts) down to the foot
     CompM((MATRIX*)G.pEm->M, &sin[0].M, &m);
     sin += Foot_no * 3 + 3;
     CompM(&m, &sin[-2].M, &m);
     CompM(&m, &sin[-1].M, &m);
     CompM(&m, &sin->M, &m);
+    // Workm still has the foot's old world position; shift the work by the difference in x and z
     G.pEm->Pos_x -= m.t[0] - sin->Workm.t[0];
     G.pEm->Pos_z -= m.t[2] - sin->Workm.t[2];
 }
@@ -3477,24 +3589,29 @@ static VOID Em10_Hand_set(ULONG Mode, ULONG Hand_no)
 
 static VOID Em10_Dead(VOID)
 {
-    INT no;             // the set of parts that bleed
+    INT no;             // row of Em10_blood_parts_tbl
     KAGE_WORK* kage;    // the shadow, which becomes a growing pool of blood
     PARTS_W* sin;       // the body parts
     INT count;          // frames left of the first motion
     INT wait;           // frames left before the next twitch
 
+    // the steps are kept in Routine_1 here
     switch (G.pEm->Routine_1)
     {
     case 0:
         G.pEm->unk09E = 90;
         G.pEm->Routine_1 = 1;
         G.pEm->Be_flg |= 2;
+        // this clears Be_flg, freeing the slot: Enemy_move calls only works with bit 0, so the
+        // later steps run only if it is set again
         Shitai_save_set(G.pEm);
+        // recolour the shadow quads, keeping the code byte
         kage = &G.pEm->Kage;
         KAGE_RGB(kage->Prim[0]) = (KAGE_RGB(kage->Prim[0]) & 0xFF000000) | KAGE_BLOOD_RGB;
         KAGE_RGB(kage->Prim[1]) = (KAGE_RGB(kage->Prim[1]) & 0xFF000000) | KAGE_BLOOD_RGB;
+        // twitch motion: 0x14 for a down zombie or after motion 0xB, else 0x15
         G.pEm->unk09F = 1;
-        if (G.pEm->Sc_id & EM10_SC_DOWN)
+        if (G.pEm->Type & EM10_SC_DOWN)
         {
             G.pEm->unk09F = 0;
         }
@@ -3515,7 +3632,7 @@ static VOID Em10_Dead(VOID)
             Flg_on(G.SaveData.Enemy_flg2, G.pEm->Em_set_flg);
         }
         // fall through
-    case 1:
+    case 1:    // for 91 frames the pool grows, while the motion plays with pauses of 1 to 8 frames
         kage = &G.pEm->Kage;
         kage->Half_x += 8;
         kage->Half_z += 8;
@@ -3526,8 +3643,9 @@ static VOID Em10_Dead(VOID)
             G.pEm->Routine_1 = 2;
             G.pEm->unk09E = (Rnd() & 0x1F) + 1;
             G.pEm->Timer0 = 500;
-            if (EM10_FREE(G.pEm)->Flg & EM10_FLG_LIE)
+            if (EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_LIE)
             {
+                // Be_flg bit 11 scales the whole model by Size (4096 = 1.0)
                 G.pEm->Be_flg |= 0x800;
                 G.pEm->Size = 0x1000;
             }
@@ -3544,7 +3662,7 @@ static VOID Em10_Dead(VOID)
             G.pEm->Timer0--;
         }
         break;
-    case 2:
+    case 2:    // pause before a twitch; after about 500 frames spent in this step, no more twitches
         wait = G.pEm->unk09E;
         G.pEm->unk09E = wait - 1;
         if (wait == 0)
@@ -3556,25 +3674,25 @@ static VOID Em10_Dead(VOID)
             G.pEm->Routine_1 = 4;
         }
         break;
-    case 3:
+    case 3:    // a twitch
         if (Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x400))
         {
             G.pEm->Routine_1 = 2;
             G.pEm->unk09E = (Rnd() & 0x1F) + 1;
         }
-        if (EM10_FREE(G.pEm)->Flg & EM10_FLG_LIE)
+        if (EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_LIE)
         {
             G.pEm->Size -= 2;
         }
         break;
-    case 4:
-        if (EM10_FREE(G.pEm)->Flg & EM10_FLG_LIE)
+    case 4:    // without EM10_FLG_LIE the zombie stays in this step
+        if (EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_LIE)
         {
             G.pEm->Timer0 = (UCHAR)Rnd() + 100;
             G.pEm->Routine_1 = 5;
         }
         break;
-    case 5:
+    case 5:    // shrink for 101 to 356 frames
         if (G.pEm->Timer0-- == 0)
         {
             G.pEm->Routine_1 = 6;
@@ -3618,6 +3736,7 @@ static VOID Em10_mv0e_br(VOID)
 
 static VOID Em10_mv0e(VOID)
 {
+    // motions from the room's motion data (pRoom_*)
     if (G.pEm->Routine_2 == 0)
     {
         G.pEm->Move_no = Rnd() & 1;
@@ -3650,13 +3769,15 @@ static VOID Em10_mv0f(VOID)
         G.pEm->Hokan_flg = 7;
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY;
         Snd_se_enem(!(Rnd() & 1) ? 5 : 8);
-        if (G.pEm->Sc_id & EM10_SC_DOWN)
+        if (G.pEm->Type & EM10_SC_DOWN)
         {
             G.pEm->Move_cnt = 70;
         }
         // fall through
     case 1:
         G.pEm->Routine_2 += Joint_move(G.pEm->pRoom_kan_t_ptr, G.pEm->pRoom_seq_t_ptr, 0, 0x200);
+        // the legs come off: parts 7 and 0 turn dark red, part 0 is also thinned and shortened, and
+        // the legs keep their world matrices (flag 0x40) while the work moves on without them
         if (G.pEm->Move_cnt == 75)
         {
             Snd_se_enem(!(Rnd() & 1) ? 5 : 8);
@@ -3668,9 +3789,9 @@ static VOID Em10_mv0f(VOID)
             hips->Free.Color.Color1 = 0x80;
             hips->Free.Color.Color2 = 0x20;
             hips->Be_flg |= 0x80;
-            hips->Scale_x = 0x5F4;
-            hips->Scale_y = 0xC18;
-            hips->Scale_z = 0x5F4;
+            hips->Size_x = 0x5F4;
+            hips->Size_y = 0xC18;
+            hips->Size_z = 0x5F4;
             hips->Be_flg |= 0x400;
             Esp_call(0x2800, G.pEm->Cdir_y, &hips->Workm, &Em10_zero_ofs);
             G.pEm->pSin_parts_ptr[1].Be_flg |= 0x40;
@@ -3682,7 +3803,7 @@ static VOID Em10_mv0f(VOID)
     case 2:
         G.pEm->unk09F = (Rnd() & 0x1F) + 2;
         G.pEm->Routine_2 = 3;
-        EM10_FREE(G.pEm)->Flg |= EM10_FLG_NO_MV06;
+        EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_NO_MV06;
         // fall through
     case 3:
         count = G.pEm->unk09F;
@@ -3695,10 +3816,10 @@ static VOID Em10_mv0f(VOID)
     case 4:
         G.pEm->Damage_flg &= ~DAMAGE_FLG_BUSY;
         *(ULONG*)&G.pEm->Routine_0 = 1;
-        G.pEm->Sc_id = EM10_SC_DOWN | 1;
+        G.pEm->Type = EM10_SC_DOWN | 1;
         if (!(Rnd() & 3))
         {
-            G.pEm->Sc_id = EM10_SC_DOWN | 3;
+            G.pEm->Type = EM10_SC_DOWN | 3;
             *(ULONG*)&G.pEm->Routine_0 = 0x501;
         }
         break;
@@ -3736,6 +3857,9 @@ static VOID Pldamege_Em10(VOID)
 
 static VOID Em10_pldm00(VOID)
 {
+    // G.pEm is the player's work here. unk09F is 1 for a grab from behind. The motions, from the
+    // zombie's second sub motion data, are 0-2 (front) and 3-5 (behind) for a standing grab and 8-10
+    // and 11-13 for one from the floor: being seized, bitten (held) and breaking free
     switch (G.Player.Routine_2)
     {
     case 0:
@@ -3753,6 +3877,8 @@ static VOID Em10_pldm00(VOID)
         }
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 0;
+        // 0x800 turns him at once to face the zombie; -0x800 (from behind) to face away. The 0x800
+        // added for a front grab leaves him facing away in both cases
         Goto00((VECTOR*)&G.Player.pEnemy_ptr->Pos_x, 0x800 - ((SCHAR)G.Player.unk09F << 12));
         if (!*(SCHAR*)&G.Player.unk09F)
         {
@@ -3777,7 +3903,7 @@ static VOID Em10_pldm00(VOID)
         Null_pos_set((ENEMY_WORK*)&G.Player, (UCHAR*)G.Player.pSub1_kan_t_ptr, G.Player.pSub1_seq_t_ptr);
         Joint_move(G.Player.pSub1_kan_t_ptr, G.Player.pSub1_seq_t_ptr, 0, 0x200);
         break;
-    case 4:
+    case 4:    // set by the zombie when the bite is broken off
         G.Player.Routine_2 = 5;
         G.Player.Move_no = (SCHAR)G.Player.unk09F * 3 + 2;
         if (G.Player.Routine_1 >= 2)
@@ -3805,7 +3931,7 @@ static VOID Em10_pldm00(VOID)
             {
                 G.Player.Cdir_y -= 0x800;
             }
-            *(ULONG*)&G.Player.Routine_0 = 1;
+            *(ULONG*)&G.Player.Routine_0 = 1;    // back to Routine_0 1, Routine_1 0
             G.Player.Damage_flg &= ~DAMAGE_FLG_BUSY;
             G.Player.Be_flg &= ~0x1000;
             G.Status_flg &= ~STAT_BG_HOLD;
@@ -3822,6 +3948,7 @@ static VOID Pldie_Em10(VOID)
 
 static VOID Em10_pldie00(VOID)
 {
+    // death motion 6 or 7, by the side of the grab (unk09F, set by Em10_pldm00)
     switch (G.Player.Routine_2)
     {
     case 0:
@@ -3850,7 +3977,7 @@ static VOID Em10_pldie00(VOID)
         }
         G.Player.Routine_2 += Joint_move(G.Player.pSub1_kan_t_ptr, G.Player.pSub1_seq_t_ptr, 0, 0x200);
         break;
-    case 2:
+    case 2:    // the player's dead state
         G.Player.Routine_0 = 7;
         G.Player.Routine_1 = 0;
         break;

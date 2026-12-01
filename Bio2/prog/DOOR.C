@@ -32,8 +32,11 @@ DOOR_CAMERA Door_Camera_Work;   // camera of the door sequence
 DOOR_WORK* pDwork[10];          // door work slot pointers; Door_init sets the first four
 ULONG* DrOfs_tbl;               // walks the door file's offset table
 DOOR Door;                      // door drawing work
+UCHAR Door_unk_am[4];           // unknown; no code names it
+UCHAR Door_unk_as[4];           // unknown; no code names it
+UCHAR Door_unk_lz[4];           // unknown; no code names it
 
-// CD file numbers of the door texture and sound files, by Dtex_type
+// CD file numbers of the door files (models, script, texture and sound), by Dtex_type
 USHORT Dtex_file[1] =
 {
     DOOR00_DO2 // 0 //
@@ -64,8 +67,8 @@ VOID Door_init(VOID)
     INT i;                          // door work slot
     USHORT* p;                      // halfword being cleared
     ULONG* pTop;                    // start of the door file
-    ULONG* pVh;                     // the file's VAB header offset
-    ULONG* pVb;                     // the file's VAB body offset
+    ULONG* pVh;                     // the file's offset of the sound header section
+    ULONG* pVb;                     // the file's offset of the sample body
 
     Main.Vloop = 0;
     G.System_flg |= SYS_DOOR_PROCESS;
@@ -75,6 +78,7 @@ VOID Door_init(VOID)
         pDwork[i] = (DOOR_WORK*)DOOR_WORK_ADDR + i;
     }
 
+    // the four works lie together; the clearing stops short of the last one's Model_no and Free
     for (p = (USHORT*)pDwork[0]; p <= &pDwork[3]->Attribute2; p++)
     {
         *p = 0;
@@ -85,6 +89,9 @@ VOID Door_init(VOID)
         *p = 0;
     }
 
+    // the file starts with three words: the offsets of an offset table, of the sound header
+    // section and of the sample body, from the start of the file. The table's three entries,
+    // offsets from the end of those words, lead to the TMD, the script and the TIM
     pTop = (ULONG*)DOOR_DATA_ADDR;
     pVh = (ULONG*)(DOOR_DATA_ADDR + 4);
     pVb = (ULONG*)(DOOR_DATA_ADDR + 8);
@@ -99,14 +106,14 @@ VOID Door_init(VOID)
     DrOfs_tbl++;
     *DrOfs_tbl += DOOR_DATA_ADDR + 0xC;
 
-    *(USHORT*)&G.Ctpage = 0x1F15;
+    *(USHORT*)&G.Ctpage = 0x1F15;    // texture page 21, CLUT row 31
     Mapping_tim(*DrOfs_tbl);
 
     Door.pPrepacket = (ULONG*)DOOR_PACKET_ADDR;
     DrOfs_tbl -= 2;
     Door.pTmd_adr = (ULONG*)*DrOfs_tbl;
-    Mapping_tmd(2, Door.pTmd_adr, 0, 0);
-    Door.pTmd_adr += 3;
+    Mapping_tmd(2, Door.pTmd_adr, 0, 0);    // adds nothing to the texture pages and CLUT rows
+    Door.pTmd_adr += 3;    // past the TMD's header words, to its object table
 
     DrOfs_tbl++;
     Door_scd_copy(DrOfs_tbl[1] - DrOfs_tbl[0]);
@@ -114,7 +121,7 @@ VOID Door_init(VOID)
     Sce.pCScd = (UCHAR*)*DrOfs_tbl;
     Event_init(&Sce.Sce_task[10], 0);
 
-    Door.Divp.ndiv = 2;
+    Door.Divp.ndiv = 2;    // two levels of subdivision, clipped to 320 by 240
     Door.Divp.pih = 320;
     Door.Divp.piv = 240;
 
@@ -124,6 +131,7 @@ VOID Door_init(VOID)
     SetGeomOffset(160, 120);
     SetBackColor(255, 255, 255);
 
+    // the camera looks along -x
     Door_Camera_Work.View_p[0] = 30000;
     Door_Camera_Work.View_p[1] = 0;
     Door_Camera_Work.View_p[2] = 0;
@@ -158,6 +166,8 @@ VOID Door_scheduler_main(VOID)
     {
         pSce = &Sce.Sce_task[i];
 
+        // run records while the handler returns 1; 2 yields. Any other value inside an if
+        // block goes on at the address that the block pushed (as in Sce_scheduler_main)
         if (pSce->Status != 0)
         {
 next:
@@ -176,6 +186,7 @@ next:
             }
         }
 
+        // opcode 1 is Evt_end; this test is also made on idle tasks
         if (*pSce->Data == 1)
         {
             pSce->Status = 0;
@@ -214,6 +225,8 @@ VOID Door_Trans(VOID)
         RotMatrix((SVECTOR*)&pw->Cdir_x, (MATRIX*)pw->M);
         if (pw->Be_flg != 0)
         {
+            // a parent's Workm is the one of this frame only when the parent has a lower slot
+            // and is drawn
             if (pw->pSuper == 0)
             {
                 gte_CompMatrix(&GsWSMATRIX, (MATRIX*)pw->M, &pw->Workm);
@@ -243,9 +256,9 @@ VOID DoorSort(DOOR_MW* pMw, DOOR_WORK* pw)
 {
     ULONG Mask;                     // address mask of an ordering table link
     ULONG Len;                      // packet length field of a POLY_GT3 tag
-    SVECTOR* s1;                    // second vertex of the next triangle
-    SVECTOR* s2;                    // third vertex
-    SVECTOR* s3;                    // first vertex
+    SVECTOR* s1;                    // second vertex of the triangle to load
+    SVECTOR* s2;                    // its third vertex
+    SVECTOR* s3;                    // its first vertex
     SVECTOR* sp;                    // vertex table
     SHORT* p_prim;                  // index record of the triangle
     POLY_GT3* bp;                   // packet of the current display buffer
@@ -258,15 +271,18 @@ VOID DoorSort(DOOR_MW* pMw, DOOR_WORK* pw)
     LONG Opz;                       // normal clip result
     ULONG Otz;                      // ordering table depth, then the old link
 
+    // each index record is three (normal, vertex) halfword pairs; only the vertices are used.
+    // The three vertex pointers of the next triangle are worked out while this one is being
+    // projected, so the record past the last one is read too
     pTmd = pMw->pTmd;
     bp = (POLY_GT3*)pMw->pPacket + G.Cbuf_id;
     n = pTmd[5];
     sp = (SVECTOR*)pTmd[0];
     p_prim = (SHORT*)pTmd[4];
-    pMw->Rgb.cd = 0x34;
-    gte_ldrgb(&pMw->Rgb);
-    Mask = 0xFFFFFF;
-    Len = 0x9000000;
+    pMw->Poly_rgb.cd = 0x34;    // POLY_GT3 code, so a whole colour word can be stored
+    gte_ldrgb(&pMw->Poly_rgb);
+    Mask = 0xFFFFFF;    // the address bits of a packet tag
+    Len = 0x9000000;    // 9 words, the length of a POLY_GT3, in the tag's top byte
 
     s3 = sp + p_prim[1];
     s1 = sp + p_prim[3];
@@ -294,11 +310,13 @@ VOID DoorSort(DOOR_MW* pMw, DOOR_WORK* pw)
         }
 
         gte_avsz3();
+        // all three corners get the model's colour (the first store of r0's word is overwritten)
         *(ULONG*)&bp->r0 |= 0x34000000;
-        *(ULONG*)&bp->r0 = *(ULONG*)&pMw->Rgb;
-        *(ULONG*)&bp->r1 = *(ULONG*)&pMw->Rgb;
-        *(ULONG*)&bp->r2 = *(ULONG*)&pMw->Rgb;
+        *(ULONG*)&bp->r0 = *(ULONG*)&pMw->Poly_rgb;
+        *(ULONG*)&bp->r1 = *(ULONG*)&pMw->Poly_rgb;
+        *(ULONG*)&bp->r2 = *(ULONG*)&pMw->Poly_rgb;
         gte_stotz(&Otz);
+        // the shift fits the depth to the table's length: Ot0 8 entries, Ot1 0x400, Ot2 16
         switch (pw->Attribute2 & 0xC0)
         {
         case 0xC0:
@@ -308,6 +326,7 @@ VOID DoorSort(DOOR_MW* pMw, DOOR_WORK* pw)
                 pOt += Otz >> 11;
                 break;
             }
+            // falls through: while fade 0 is on, its tile in Ot0 then lies over the triangle
         case 0x80:
             pOt = G.Ot1[G.Cbuf_id];
             pOt += Otz >> 4;
@@ -349,7 +368,7 @@ INT Door_model_set(SCE_TASK* pSce)
     attr = pData->Attribute2;
     pw->Attribute2 = attr;
     flg = attr;
-    pw->Attribute = pData->Attribute;
+    pw->Attribute = pData->Attribute;    // read by Door_model_init and Door_Trans
     pw->Pos_x = pData->Pos_x;
     pw->Pos_y = pData->Pos_y;
     pw->Pos_z = pData->Pos_z;
@@ -378,7 +397,7 @@ VOID Door_model_init(UCHAR no, ULONG model_no)
     DOOR_WORK* pw = pDwork[no];     // door work being bound
     MD_WORK* pMw;                   // model work at &pw->Attribute
 
-    pw->pTmd = Door.pTmd_adr + model_no * 14;
+    pw->pTmd = Door.pTmd_adr + model_no * 14;    // two 7-word object entries per model
     pw->pTmd2 = pw->pTmd + 7;
     pw->Poly_rgb = 0x808080;
 
@@ -389,8 +408,10 @@ VOID Door_model_init(UCHAR no, ULONG model_no)
 
 VOID Door_snd_load(ULONG size)
 {
+    // the file's words 1 and 2 are addresses by now (Door_init)
     memcpy((UCHAR*)DOOR_VH_ADDR, ((ULONG*)DOOR_DATA_ADDR)[1], size);
 
+    // the word 8 bytes before the end of the section is the VAB header's offset in it
     Vab_hdr[0] = (ULONG*)(*(ULONG*)(DOOR_VH_ADDR + size - 8) + DOOR_VH_ADDR);
 
     if (Vab_id[0] >= 0)
@@ -399,6 +420,7 @@ VOID Door_snd_load(ULONG size)
         Vab_id[0] = -1;
     }
 
+    // tried until it succeeds; 0x1020 is the samples' address in SPU memory
     do
     {
         Vab_id[0] = SsVabOpenHeadSticky((UCHAR*)Vab_hdr[0], 0, 0x1020);

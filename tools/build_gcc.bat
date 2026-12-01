@@ -1,21 +1,29 @@
 @echo off
 rem tools\build_gcc.bat - builds cc1.exe (GNU CC 2.6.3 for the PlayStation, target mips-sony-psx) into tools\gcc-2.6.3-psx.
 rem
-rem tools\ccps.exe needs this program (it preprocesses with PSY-Q 4.0's CPPPSX.EXE); the repository does not need to
-rem carry it, this script makes it. It
-rem   1. downloads GCC 2.6.3, the decompals/old-gcc PSX patches and a 32-bit MinGW-w64 host compiler (WinLibs, about 115 MB),
-rem      every file checked against a pinned SHA-256,
-rem   2. patches, configures and builds cc1 with MSYS2's sh/make (GCC 2.6.3 only works as a 32-bit program),
-rem   3. creates tools\gcc-2.6.3-psx and puts cc1.exe there, then deletes the build folder.
+rem tools\ccps.exe compiles the game's C with this program. It is the only part of GCC that is needed: ccps preprocesses
+rem with PSY-Q 4.0's CPPPSX.EXE and assembles with its ASPSX.EXE. setup.bat runs this script. It
+rem   1. downloads GCC 2.6.3, three patches of decompals/old-gcc (among them the PSX one) and a 32-bit MinGW-w64 host
+rem      compiler (WinLibs, about 115 MB), every file checked against a pinned SHA-256,
+rem   2. unpacks the host compiler,
+rem   3. patches, configures and builds cc1 with MSYS2's tools and that compiler (GCC 2.6.3 only works as a 32-bit program),
+rem   4. puts cc1.exe in tools\gcc-2.6.3-psx, checks that it reports version 2.6.3, then deletes the build folder
+rem      (unless /keep is given).
+rem A run that fails leaves the build folder, and the next run takes the downloads from it.
 rem
-rem   build_gcc.bat           build, unless the program is already there
+rem   build_gcc.bat           build, unless cc1.exe is already there
 rem   build_gcc.bat /force    build again and replace it
 rem   build_gcc.bat /keep     keep the build folder afterwards (downloads, sources, host compiler)
 rem
-rem Needs: Windows 10 or later (curl.exe, tar.exe, certutil.exe), Git for Windows' git.exe on PATH (git apply does the patching), and an MSYS2
-rem (sh, bash, make, sed, tar, touch) - the one of devkitPro is found by itself, or set MSYSBIN to the folder with bash.exe.
+rem Needs an internet connection and:
+rem   - Windows 10 or later (curl.exe, tar.exe, certutil.exe, powershell.exe),
+rem   - git.exe on PATH (Git for Windows), which the script checks for,
+rem   - an MSYS2 with bash, sh, make, sed, tar and touch. It is looked for in C:\devkitPro\msys2, C:\msys64 and
+rem     C:\msys32; for another place, set MSYSBIN to its usr\bin folder. The patching ("git apply" in build.sh, below)
+rem     runs with only the host compiler's bin folder and MSYS2's /usr/bin on PATH, so MSYS2 needs git as well,
+rem   - about 1.5 GB of free space while it runs.
 rem Environment overrides: MSYSBIN (MSYS2 usr\bin), BLD (build folder, default %TEMP%\gcc263-build; no spaces allowed, the GCC
-rem makefiles cannot take them), OUT (destination folder, default tools\gcc-2.6.3-psx). Needs about 1.5 GB free while it runs.
+rem makefiles cannot take them), OUT (destination folder, default tools\gcc-2.6.3-psx).
 setlocal EnableExtensions
 set "BATCH=%~f0"
 set "HERE=%~dp0"
@@ -26,6 +34,7 @@ if /i "%~1"=="/force" (set "FORCE=1"& shift & goto args)
 if /i "%~1"=="/keep" (set "KEEP=1"& shift & goto args)
 if not "%~1"=="" (echo usage: build_gcc.bat [/force] [/keep]& exit /b 2)
 
+rem the default folders; a backslash at the end is removed, since the paths below add their own
 if not defined OUT set "OUT=%HERE%gcc-2.6.3-psx"
 if not defined BLD set "BLD=%TEMP%\gcc263-build"
 if "%OUT:~-1%"=="\" set "OUT=%OUT:~0,-1%"
@@ -41,6 +50,7 @@ rem ---- the tools this script needs
 for %%T in (curl.exe tar.exe certutil.exe git.exe powershell.exe) do (
     where %%T >nul 2>&1 || (echo %%T not found on PATH& exit /b 1)
 )
+rem unless MSYSBIN is set, take the first of these folders that has bash.exe and make.exe
 if not defined MSYSBIN for %%D in ("C:\devkitPro\msys2\usr\bin" "C:\msys64\usr\bin" "C:\msys32\usr\bin") do if exist "%%~D\bash.exe" if exist "%%~D\make.exe" if not defined MSYSBIN set "MSYSBIN=%%~D"
 if not defined MSYSBIN (echo MSYS2 not found: set MSYSBIN to its usr\bin folder ^(needs bash.exe, make.exe, sed.exe, tar.exe^)& exit /b 1)
 for %%F in (bash.exe make.exe sed.exe tar.exe touch.exe) do if not exist "%MSYSBIN%\%%F" (echo %%F not found in %MSYSBIN%& exit /b 1)
@@ -65,6 +75,7 @@ echo [2/4] unpacking the 32-bit host compiler
 if exist "%BLD%\mingw32" rmdir /s /q "%BLD%\mingw32"
 "%WINTAR%" -xf "%BLD%\dl\winlibs-i686.7z" -C "%BLD%" || goto fail
 if not exist "%BLD%\mingw32\bin\gcc.exe" (echo the host compiler did not unpack& goto fail)
+rem write each of the three files, the text between its #BEGIN and #END lines in this script, to BLD with LF line ends
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText($env:BATCH); foreach($n in 'winhost.c','config.h','build.sh'){ $m=[regex]::Match($t,'(?ms)^#BEGIN '+[regex]::Escape($n)+'\r?\n(.*?)\r?\n#END '+[regex]::Escape($n)); if(-not $m.Success){ throw ('missing '+$n) }; [IO.File]::WriteAllText((Join-Path $env:BLD $n),$m.Groups[1].Value.Replace(\"`r`n\",\"`n\")+\"`n\") }" || goto fail
 
 rem ---- 3. unpack, patch, configure, build (all in build.sh, run by MSYS2's bash)
@@ -74,7 +85,7 @@ bash.exe "%BLD%\build.sh" >"%BLD%\build.log" 2>&1
 if errorlevel 1 (echo BUILD FAILED, last lines of %BLD%\build.log:& powershell -NoProfile -Command "Get-Content -Tail 25 $env:BLD\build.log"& exit /b 1)
 if not exist "%BLD%\out\cc1.exe" goto fail
 
-rem ---- 4. tools\gcc-2.6.3-psx
+rem ---- 4. install into OUT (tools\gcc-2.6.3-psx), check the version that cc1 reports, remove the build folder (not with /keep)
 echo [4/4] installing into %OUT%
 if not exist "%OUT%" mkdir "%OUT%"
 copy /y "%BLD%\out\cc1.exe" "%OUT%\cc1.exe" >nul || goto fail
@@ -93,6 +104,7 @@ rem :get url file sha256 - download unless cached, then check the hash
 if not exist "%~2" curl.exe -L --fail -sS -o "%~2" "%~1"
 if not exist "%~2" (echo cannot download %~1& exit /b 1)
 set "HASH="
+rem the hash is on the second line of certutil's output; any blanks in it are removed
 for /f "skip=1 delims=" %%H in ('certutil -hashfile "%~2" SHA256') do if not defined HASH set "HASH=%%H"
 set "HASH=%HASH: =%"
 if /i "%HASH%"=="%~3" exit /b 0
@@ -101,7 +113,8 @@ del "%~2"
 exit /b 1
 
 rem ---------------------------------------------------------------------------------------------------------------------------------
-rem Everything below is data for the powershell step above, never executed (the script has exited).
+rem Nothing below is run as batch commands (the script has exited above). It holds the three files that step 2 writes
+rem out: winhost.c (compiled and linked into cc1), config.h (GCC's host configuration) and build.sh (step 3).
 #BEGIN winhost.c
 /* winhost.c -- Windows host-portability shim linked into cc1.exe.  Not part of GCC.  Runs before main():
    - makes every stream and every fopen/open default to binary mode, so the assembly is written byte-exact with LF

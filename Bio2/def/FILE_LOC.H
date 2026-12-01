@@ -11,8 +11,11 @@
 #ifndef FILE_LOC_H
 #define FILE_LOC_H
 
-// CD file table: size, start sector (low 16 bits, bits 16-23) and check byte of each file. The
-// comment of an entry is the path of the file on the disc
+// CD file table, indexed by file number (FILECODE.H): size in bytes, start sector (low 16 bits, then
+// bits 16-23) and check byte of each file. The check byte is what Cd_sum_ck expects from the data
+// read (background reads use G.pBs_check_sum instead); before partial reads of ITPS.ITP, CDEMD0.EMS
+// and CDEMD1.EMS the file's entry is given the byte of the part. The comment of an entry is the path
+// of the file on the disc
 FPOS floc[334] =
 {
     { 0x000219B0, 0x0019, 0x00, 0x7B },    // PSX\BIN\STAGE1.BIN

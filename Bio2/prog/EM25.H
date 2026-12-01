@@ -19,17 +19,17 @@
 struct tagEM25_FREE_WORK
 {
     USHORT Sight_flg;   // EM25_SIGHT_SEE_PL
-    SHORT Oba_hit;      // result of the hit test against the player
+    SHORT Oba_hit;      // result of the hit test against the player: not 0 when touching him
     SHORT Pl_dist;      // x/z distance to the player
-    SHORT Atck_wait;    // frames before the next attack
-    SHORT Die_flg;      // set by the death routines
+    SHORT at_cnt;       // frames before the next attack
+    SHORT Die_flg;      // 1 once a death routine has started
     SHORT Sca_hit;      // result of Sca_ck_hit
     SHORT Stuck_cnt;    // frames Sca_hit has been set in a row
     SHORT Bomb_cnt;     // times Em25_dm00 has blown parts off
-    SHORT Work0;        // work: sight result, turn, blown off entry, part loop counter
-    SHORT Work1;        // work of the routines
-    SHORT Work2;        // work of the routines
-    SHORT Turn;         // turn step of the turning moves; the direction of the hop of Em25_mv0a
+    SHORT Work0;        // work: sight result, turn, blown off entry, part pair counter
+    SHORT Work1;        // work: turn toward the player, heading offset, found flag of Em25_dm00
+    SHORT Work2;        // work: loop index of Em25_dm00; a turn that Em25_Move_type01 does not read
+    SHORT Turn;         // turn step of the turning moves; Em25_mv0a's hop angle off the heading
     SHORT Sca_min;      // low edge of the box to climb; not read
     SHORT Sca_max;      // high edge of that box; not read
     SHORT Step_up;      // Em25_mv09 goes up a floor instead of down one
@@ -40,17 +40,18 @@ struct tagEM25_FREE_WORK
 
 #define EM25_SIGHT_SEE_PL   (1 << 0)    // Sight_flg: the last finished sight check saw the player
 
-// Sc_id: where the character is. Em25_Init turns 3-0x1F into EM25_SC_CEILING
+// Type: where the character is. Em25_Init turns 3-0x1F into EM25_SC_CEILING
 #define EM25_SC_FLOOR       0       // on the floor
 #define EM25_SC_FLOOR2      1       // on the floor, with other decision and wait routines
 #define EM25_SC_CEILING     2       // upside down on the ceiling
 #define EM25_SC_WALL_UP     3       // on a wall, going up
 #define EM25_SC_WALL_DOWN   4       // on a wall, going down
 #define EM25_SC_WALL_FOOT   5       // on the floor again after going down a wall
-#define EM25_SC_APPEAR0     0x40    // placed in scripted routine 0, which waits while Sc_id is this
-#define EM25_SC_APPEAR1     0x41    // placed in scripted routine 1, which waits while Sc_id is this
+#define EM25_SC_APPEAR0     0x40    // placed in scripted routine 0, which waits while Type is this
+#define EM25_SC_APPEAR1     0x41    // placed in scripted routine 1, which waits while Type is this
 
-// part i of the pair of parts (1 or 2) that the loop of a death routine is at
+// part i (1 or 2) of the pair that the loop of a death routine is at: pair n, counted in Work0,
+// is parts n * 2 + 1 and n * 2 + 2
 #define EM25_LOOP_PART(parts, i)    (parts)[EM25_FREE(G.pEm)->Work0 * 2 + (i)]
 
 // Poly_rgb of a blown off part
@@ -65,16 +66,16 @@ struct tagEM25_FREE_WORK
 
 /*
     per-frame routine of the character with id 0x25. Unless STOP_ENEMY_MOVE or
-    Sc_id bit 5 is set, runs the Routine_0 routine and the collision work.
-    While Be_flg bit 1 is clear it stores the hit size and that plus 100 in
+    Type bit 5 is set, runs the Routine_0 routine and the collision work.
+    While Be_flg bit 1 is clear it stores the hit radius and that plus 100 in
     unk04 and unk06 of the shadow work; both are 0 more than 3000 above the
     ground. Then draws the shadow
  */
 static VOID Em25(VOID);
 
 /*
-    sets up the character in Routine_0 1: motion 16, hit size 0, life from
-    Em_life_tbl, model scale 0xCCC and the shadow. With Sc_id below
+    sets up the character in Routine_0 1: motion 16, the first hit size, Life
+    from Em_life_tbl, model scale 0xCCC (0.8) and the shadow. With Type below
     EM25_SC_CEILING it stands on its floor; with 2-0x1F it hangs upside down at
     y -10800 as EM25_SC_CEILING. With EM25_SC_APPEAR0 or EM25_SC_APPEAR1 it
     starts in scripted routine 0 or 1
@@ -83,36 +84,41 @@ static VOID Em25_Init(VOID);
 
 /*
     updates the sight flag and the distance to the player. While Routine_1 is 0
-    it runs the decision routine of Sc_id, then the move routine of Routine_2.
-    Clears bits 29-31 of Be_flg, calls Em_atk_flg_set(4000) on the floor, and
-    counts the timers
+    it runs the decision routine of Type, which may start another move; then it
+    runs the move routine of Routine_2. Marks the weapon aims that can hit it,
+    on a floor only: on a wall or the ceiling Weapon_at_ck cannot hit it, though
+    Blast_ck, which does not test the aims, still can. Counts the timers
  */
 static VOID Em25_Move(VOID);
 
 /*
     decision routine of EM25_SC_FLOOR; a later test overrides an earlier one.
     Turns to a player within 6000 who is not seen (move 3). When no attack wait
-    runs, may start the rush (move 6) or the spit (move 7). Hops aside (move 10)
-    for a random half of the frames of step 2 of the player's weapon routine, and
-    when stuck for over 30 frames. Creeps (move 11) while the player is hit
+    runs, it starts the rush (move 6) now and then for a seen player, and the
+    rush or move 7 at random for a player ahead within 7000 who is not on a
+    higher floor. Hops aside (move 10) on a random half of the frames
+    in which the player fires or attacks, and when stuck for over 30 frames.
+    Creeps (move 11) while the player has DAMAGE_FLG_BUSY set
  */
 static VOID Em25_Move_type00(VOID);
 
 /*
     decision routine of EM25_SC_FLOOR2 and EM25_SC_WALL_FOOT; a later test
-    overrides an earlier one. Starts move 3 while a turn of 0x80 is needed and
-    the player is within 8000 or in step 2 of his weapon routine. When no attack
-    wait runs, may start move 6 or 7 for a seen player within 7500, or 7 for
-    one ahead within 6000. Hops aside (move 10) now and then while he is in
-    that step, and when stuck for over 30 frames. Work2 is stored and not read
+    overrides an earlier one. When the player is more than 0x80 off the
+    heading, starts move 3 if he is within 8000 or in his weapon routine's
+    step 2, firing or attacking. When no attack wait runs, starts the rush
+    (move 6) or move 7 for a seen player within 7500, and move 7 for a player
+    ahead within 6000 who is not on a higher floor. Hops aside
+    (move 10) now and then while he fires or attacks, and when stuck for over
+    30 frames. Work2 is stored and not read
  */
 static VOID Em25_Move_type01(VOID);
 
 /*
     decision routine of EM25_SC_CEILING: drops on the player (move 8) when he is
-    within 3000 and no attack wait runs, or is in step 2 of his weapon routine.
-    Else, when he is farther than 5000, starts move 2, or move 11 when he is
-    ahead
+    within 3000 and no attack wait runs, or while he fires or attacks (his
+    weapon routine's step 2). Else, when he is farther than 5000, starts move 2,
+    or move 11 when he is ahead
  */
 static VOID Em25_Move_type02(VOID);
 
@@ -132,28 +138,28 @@ static VOID Em25_Move_type04(VOID);
 static VOID Em25_Move_type05(VOID);
 
 /*
-    decision routine of Sc_id 6: empty
+    decision routine of Type 6: empty
  */
 static VOID Em25_Move_type06(VOID);
 
 /*
-    decision routine of Sc_id 7: empty
+    decision routine of Type 7: empty
  */
 static VOID Em25_Move_type07(VOID);
 
 /*
-    move 0: runs the wait routine of Sc_id
+    move 0: runs the wait routine of Type
  */
 static VOID Em25_mv00(VOID);
 
 /*
-    waits with motion 0 for 0-63 frames, 80 more while the player is not seen,
-    then starts the move that Em25_mv00_next_tbl gives
+    waits with motion 0 for 0-63 frames, 80 more when the player is not seen as
+    the wait starts, then starts the move that Em25_mv00_next_tbl gives
  */
 static VOID Em25_mv00_00(VOID);
 
 /*
-    waits with motion 0
+    waits with motion 0; it never starts another move itself
  */
 static VOID Em25_mv00_01(VOID);
 
@@ -165,18 +171,21 @@ static VOID Em25_mv00_01(VOID);
 static VOID Em25_mv01(VOID);
 
 /*
-    common part of the walking moves. On the floor or ceiling it first tests the
-    collision data: a floor step ahead (on the floor only) starts move 9, and an
-    entry ahead with Type bit 2 or 3 starts move 12 to climb it. Otherwise plays
-    the motion for a random time, with Spd_x set from the movement of a foot and
-    cut to its low byte, then starts move 0, or move 13 on a wall
+    common part of the walking moves. With Type below EM25_SC_WALL_UP (floor or
+    ceiling, but not EM25_SC_WALL_FOOT) it first tests the collision data: a
+    floor step ahead (not on the ceiling) starts move 9, and an entry ahead with
+    Type bit 2 or 3 starts move 12 to climb it. Otherwise plays the motion for a
+    random time, with Spd_x set from the movement of a foot and cut to its low
+    byte, then starts move 0, or move 13 on a wall. The caller then adjusts
+    Spd_x and moves the work
  */
 static VOID Em25_walk(VOID);
 
 /*
     move 2: turns on the spot by 0x18 a frame to a random side for 0-63 frames,
-    then starts move 0, or 4 for a seen player; starts move 4 as soon as the
-    seen player is ahead
+    then starts move 0, or 4 for a seen player. While turning to the positive
+    side it also starts move 4 as soon as the seen player is ahead; to the
+    negative side that test never succeeds
  */
 static VOID Em25_mv02(VOID);
 
@@ -204,11 +213,12 @@ static VOID Em25_mv04(VOID);
 static VOID Em25_mv05(VOID);
 
 /*
-    move 6: rush attack. On the floor it climbs what is ahead, as Em25_walk.
-    Else it plays motion 8, turns toward the player with motion 11, then runs at
-    him. Touching a player who is not being hit while running starts his damage
-    routine, raises a negative life to 1 and copies one of two blood pictures.
-    Ends in move 0 on EM25_SC_FLOOR with an attack wait of 15
+    move 6: rush attack. With Type below EM25_SC_CEILING it first climbs what is
+    ahead, as Em25_walk. Else it plays motion 8, turns toward the player with motion 11, then runs at
+    him. Touching a player whose Damage_flg is 0 while running starts his damage
+    routine and adds to the damage patches on his texture (Pl_move_vram_add). It
+    takes no Life, and a negative Life is raised to 1. When the turn takes too long it skips
+    the run. Ends in move 0 as EM25_SC_FLOOR with an attack wait of 15
  */
 static VOID Em25_mv06(VOID);
 
@@ -220,22 +230,24 @@ static VOID Em25_mv07(VOID);
 
 /*
     move 8: drops from the ceiling, rolling upright, onto the floor under it.
-    Touching a player who is not being hit on the way starts his damage routine
-    as Em25_mv06 does. Then plays motion 7 and starts move 0 on a random one of
-    the two floor values of Sc_id
+    Touching a player whose Damage_flg is 0 on the way starts his damage
+    routine and adds to his damage patches, as Em25_mv06 does but always to copy
+    0 and by less. Then plays motion 7 and starts move 0 on a random one of the
+    two floor values of Type
  */
 static VOID Em25_mv08(VOID);
 
 /*
-    move 9: turns to the side stored in unk09F and goes down one floor with
-    motion 15, or up one with motion 14 when Step_up is set
+    move 9: turns toward the step, in the direction stored in unk09F, and goes
+    down one floor with motion 15, or up one with motion 14 when Step_up is set.
+    The motion carries the model; the work is moved there when it ends
  */
 static VOID Em25_mv09(VOID);
 
 /*
-    move 10: hops to one side with motion 6, the angle drawn at random and up to
-    255 more while the player is not seen, then starts move 0, or 4 for a seen
-    player
+    move 10: hops with motion 6 at 812 (about 71 degrees) off the heading, to a
+    random side; when the player is not seen as it starts, 0-255 is added to
+    that angle. Then starts move 0, or 4 for a seen player
  */
 static VOID Em25_mv0a(VOID);
 
@@ -247,9 +259,11 @@ static VOID Em25_mv0b(VOID);
 
 /*
     move 12: climbs from one surface to the next with hit size 2: turns to face
-    it, plays motion 13 for 31 frames, then changes Sc_id: floor to wall up,
-    wall up to ceiling, ceiling to wall down, wall down to EM25_SC_WALL_FOOT.
-    Ends in move 13 on a wall, else in move 0
+    it, plays motion 13 up to motion frame 31, then changes Type: floor to wall
+    up, wall up to ceiling, ceiling to wall down, wall down to
+    EM25_SC_WALL_FOOT. Weapons pass over it while motion 13 plays. Ends in move
+    13 on a wall, else in move 0. The first hit size comes back on reaching the
+    ceiling or the floor
  */
 static VOID Em25_mv0c(VOID);
 
@@ -270,10 +284,11 @@ static VOID Em25_mv0e(VOID);
 static VOID Em25_mv0f(VOID);
 
 /*
-    sets Spd_x of G.pEm to the x/z distance between where its joint matrices,
-    scaled by Scale when that is not 0, put part 4 + 8 * Foot_no and that part's
-    world position of the last frame. Sets 0 when the part before it has Be_flg
-    bit 0 clear
+    sets Spd_x of G.pEm, from the movement of a foot, to the x/z distance
+    between where the present pose, scaled by Scale when that is not 0, puts
+    part 4 + 8 * Foot_no and where that part's world matrix still has it from
+    the last frame: moving the work that far keeps the foot in place. Sets 0
+    when the part before it has Be_flg bit 0 clear
  */
 static VOID Em25_Foot_spd_set(UCHAR Foot_no, LONG Scale);
 
@@ -285,9 +300,11 @@ static VOID Em25_Damage(VOID);
 
 /*
     damage: flinches with motion 1. With DAMAGE_FLG_HEAVY it picks a random
-    entry of Em25_bomb_parts_tbl and, unless Em25_bombed_parts holds it, records
-    it and blows off that part and the next one. Then starts move 3 or 4 by Sc_id
-    bit 0, or move 10 for a seen player
+    entry of Em25_bomb_parts_tbl and, unless Em25_bombed_parts holds its part,
+    records the part at index Bomb_cnt and blows off that part and the next one.
+    All characters with this id share the array, and Bomb_cnt is not checked
+    against its size. Then starts move 3 or 4 by Type bit 0, or move 10 for a
+    seen player
  */
 static VOID Em25_dm00(VOID);
 
@@ -306,11 +323,15 @@ static VOID Em25_Die(VOID);
 static VOID Em25_die00(VOID);
 
 /*
-    death in one piece: falls with motion 4, then motion 5, and sets bit 29 of
-    Be_flg from frame 14 of motion 4 on. With Die_flg already set it starts at
-    motion 5. A hit during either motion goes on to Em25_die00 when it is
-    DAMAGE_FLG_HEAVY, else to Routine_0 7 with step 3. Step 5, which no step of
-    this routine leads to, turns the shadow to blood
+    death in one piece: falls with motion 4, then motion 5. From frame 14 of
+    motion 4 on, weapons aimed down can hit the body (Be_flg bit 29). With
+    Die_flg already set (a further hit, which restarts the routine at
+    Routine_3 0) it goes to step 3, that of motion 5, without setting the
+    motion. In step 1 or 3, DAMAGE_FLG_BUSY means a new hit; after a restart
+    that is seen in the same call. With DAMAGE_FLG_HEAVY it goes on to step 2 of
+    Em25_die00, after the same blowing off, else to Routine_0 7 with
+    Routine_3 3. Step 5, which no step of this routine leads to, turns the
+    shadow to blood
  */
 static VOID Em25_die01(VOID);
 
@@ -320,13 +341,13 @@ static VOID Em25_die01(VOID);
 static VOID Em25_Scenario(VOID);
 
 /*
-    scripted routine 0: once Sc_id is no longer EM25_SC_APPEAR0, starts move 9
-    on the floor
+    scripted routine 0: once Type is no longer EM25_SC_APPEAR0, makes it
+    EM25_SC_FLOOR and starts move 9, down one floor toward heading 0
  */
 static VOID Em25_sce00(VOID);
 
 /*
-    scripted routine 1: once Sc_id is no longer EM25_SC_APPEAR1, crawls forward,
+    scripted routine 1: once Type is no longer EM25_SC_APPEAR1, crawls forward,
     tips over an edge, climbs down a wall to floor 0 and goes on in move 0 as
     EM25_SC_WALL_FOOT
  */
@@ -343,8 +364,10 @@ static VOID Em25_sce02(VOID);
 static VOID Em25_sce03(VOID);
 
 /*
-    dead body: for 91 frames recolours the shadow and widens it, then plays sound
-    9 and idles. Step 3 does the same for 121 frames while playing motion 5
+    dead body: sets Be_flg bits 1 and 6, which take it out of the collisions
+    between works and with room objects. For 91 frames recolours the shadow and
+    widens it, then plays sound 9 and idles. Routine_3 3 does the same for 121
+    frames while playing motion 5
  */
 static VOID Em25_Dead(VOID);
 
@@ -355,8 +378,8 @@ static VOID Em25_Dead(VOID);
 static VOID Em25_Foot_set(ULONG Mode, ULONG Foot_no);
 
 /*
-    player damage routine of the character: runs the player routine of the
-    player's Routine_1
+    player damage routine of the character, entered in G.pPldamage_Em: runs the
+    routine of G.Player.Routine_1
  */
 static VOID Pldamege_Em25(VOID);
 
@@ -366,8 +389,8 @@ static VOID Pldamege_Em25(VOID);
 static VOID Em25_pldm00(VOID);
 
 /*
-    player death routine of the character: runs the player routine of the
-    player's Routine_1
+    player death routine of the character, entered in G.pPldie_Em: runs the
+    routine of G.Player.Routine_1
  */
 static VOID Pldie_Em25(VOID);
 

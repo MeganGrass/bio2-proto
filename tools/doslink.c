@@ -20,9 +20,9 @@
 
     DOSBox's exit code says nothing about the link. The link counts as done only if the linker's log says it
     completed with "0 error(s)" and has no error line, and PSX.CPE, PSX.MAP, PSX.SYM and the file of every overlay
-    group (the file("...") names of PSX.LNK) were written. They are deleted before the link starts. On any failure,
-    and when DOSBox does not end in time, the tool exits nonzero and leaves no PSX.CPE, PSX.MAP, PSX.SYM, PSX.EXE or
-    .BIN in OUTDIR.
+    group (the file("...") names of PSX.LNK) were written. They are deleted before the link starts. If the link
+    fails, or DOSBox does not end in time, the tool exits nonzero and leaves no PSX.CPE, PSX.MAP, PSX.SYM, PSX.EXE or
+    .BIN in OUTDIR; if one of these cannot be deleted, it says which and exits nonzero.
 
     usage (from the project root):  doslink OUTDIR
 */
@@ -30,20 +30,28 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdarg.h>
+#include "toolutil.h"
 #include "sdkroot.h"
 #include "dosbox.h"
 
 #define LINKER          "PSYQ\\PSYLINK.EXE"
 #define CUSTOM_SDK      "tools\\custom-sdk"
-/* /n: PSYLINK's default limit on the number of modules is too low for this link */
+/*
+    /c: case-sensitive link. /m: list the external symbols in the map. /n: the maximum number of object modules;
+    PSYLINK's default is too low for this link.
+*/
 #define OPTIONS         "/c /m /n 1024"
+#define LOG             "LINK.LOG"
 #define MAX_OVERLAYS    256
 
+/* what the linker writes, the overlays' files apart */
 static const char* const OUTPUTS[] = { "PSX.CPE", "PSX.MAP", "PSX.SYM" };
 
 static const char* g_outdir;
 static char g_overlays[MAX_OVERLAYS][MAX_PATH];     /* the files the overlay groups write, relative to OUTDIR */
 static int g_noverlays;
+
+/* ---------------------------------------------------------------------------------------- failing */
 
 static void delete_output(const char* name)
 {
@@ -56,53 +64,83 @@ static void delete_output(const char* name)
     }
 }
 
+/* removes everything of OUTDIR that could pass for the result of a link: the linker's outputs, PSX.EXE and .BIN */
 static void discard_outputs(void)
 {
-    static const char* const ALL[] = { "PSX.CPE", "PSX.MAP", "PSX.SYM", "PSX.EXE" };
-    for (int i = 0; i < 4; i++)
+    for (size_t i = 0; i < _countof(OUTPUTS); i++)
     {
-        delete_output(ALL[i]);
+        delete_output(OUTPUTS[i]);
     }
+    delete_output("PSX.EXE");
     char pattern[MAX_PATH];
     snprintf(pattern, sizeof pattern, "%s\\*.BIN", g_outdir);
-    WIN32_FIND_DATAA fd;
-    HANDLE h = FindFirstFileA(pattern, &fd);
+    WIN32_FIND_DATAA found;
+    HANDLE h = FindFirstFileA(pattern, &found);
     if (h == INVALID_HANDLE_VALUE)
     {
         return;
     }
     do
     {
-        delete_output(fd.cFileName);
-    } while (FindNextFileA(h, &fd));
+        delete_output(found.cFileName);
+    } while (FindNextFileA(h, &found));
     FindClose(h);
 }
 
-static void die(const char* fmt, ...)
+static void die(const char* format, ...)
 {
-    va_list ap;
-    va_start(ap, fmt);
+    va_list args;
+    va_start(args, format);
     fprintf(stderr, "doslink: LINK FAILED: ");
-    vfprintf(stderr, fmt, ap);
+    vfprintf(stderr, format, args);
     fprintf(stderr, "\n");
-    va_end(ap);
+    va_end(args);
     discard_outputs();
     exit(1);
 }
 
+/* ---------------------------------------------------------------------------------------- before the link */
+
 static long file_size(const char* path)
 {
-    WIN32_FILE_ATTRIBUTE_DATA d;
-    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &d))
+    WIN32_FILE_ATTRIBUTE_DATA data;
+    if (!GetFileAttributesExA(path, GetFileExInfoStandard, &data))
     {
         return -1;
     }
-    return (long)d.nFileSizeLow;
+    return (long)data.nFileSizeLow;
+}
+
+/* dosbox_full_dir() of dir (the full path, for a DOSBox mount line); ends the run if it cannot be made */
+static void full_dir(const char* dir, char* out, size_t outsz)
+{
+    if (!dosbox_full_dir(dir, out, outsz))
+    {
+        die("bad directory %s", dir);
+    }
+}
+
+/* the linker and the script must be there */
+static void check_inputs(const char* psyq35, const char* folder)
+{
+    char path[2 * MAX_PATH];
+    snprintf(path, sizeof path, "%s\\" LINKER, psyq35);
+    if (file_size(path) <= 0)
+    {
+        die("there is no %s (PSYQ_3_5 in tools\\sdkroot.ini)", path);
+    }
+    snprintf(path, sizeof path, "%s\\PSX.LNK", folder);
+    if (file_size(path) <= 0)
+    {
+        die("%s does not exist (tools\\gen_linkscript.exe writes it)", path);
+    }
 }
 
 /* reads the names of the files that the script's overlay groups write */
-static void read_overlay_names(const char* script)
+static void read_overlay_names(const char* folder)
 {
+    char script[2 * MAX_PATH];
+    snprintf(script, sizeof script, "%s\\PSX.LNK", folder);
     FILE* f = fopen(script, "rb");
     if (!f)
     {
@@ -116,36 +154,52 @@ static void read_overlay_names(const char* script)
         {
             continue;
         }
-        open += 6;
+        open += strlen("file(\"");
         const char* close = strchr(open, '"');
         if (!close || strncmp(open, DOS_OUT_DRIVE ":\\", 3) != 0 || g_noverlays == MAX_OVERLAYS)
         {
             die("%s: a bad or one too many file(...) names", script);
         }
+        /* the 3 characters left out are the drive letter, ':' and '\' */
         snprintf(g_overlays[g_noverlays++], MAX_PATH, "%.*s", (int)(close - open - 3), open + 3);
     }
     fclose(f);
 }
 
-/* the linker must have written the file, in the directory folder, with at least minsize bytes */
-static void check_output(const char* folder, const char* name, long minsize)
+/* deletes a file that the link is to write, so that none from an earlier run can pass for this one's */
+static void delete_before_link(const char* folder, const char* name)
 {
     char path[2 * MAX_PATH];
     snprintf(path, sizeof path, "%s\\%s", folder, name);
-    if (file_size(path) < minsize)
+    DeleteFileA(path);
+    if (file_exists(path))
     {
-        die("the linker did not write %s", path);
+        die("cannot delete %s", path);
     }
 }
 
-/* the full path of a directory, without a trailing backslash, for a DOSBox mount line */
-static void full_dir(const char* dir, char* out, size_t outsz)
+/* ---------------------------------------------------------------------------------------- the link */
+
+/* runs PSYLINK; the four names after '@' are the script and the CPE, symbol and map files that it writes */
+static void run_linker(const char* dosbox, const char* folder, const char* psyq35, const char* custom)
 {
-    if (!dosbox_full_dir(dir, out, outsz))
+    printf("doslink: PSYLINK 2.37 " OPTIONS " @PSX.LNK under DOSBox, in %s\n", g_outdir);
+    fflush(stdout);
+    const char* error = dosbox_run(dosbox, folder,
+                                   "mount " DOS_OUT_DRIVE " \"%s\"\n"
+                                   "mount " DOS_PSYQ_3_5_DRIVE " \"%s\" -t cdrom\n"
+                                   "mount " DOS_CUSTOM_DRIVE " \"%s\" -t cdrom\n"
+                                   DOS_OUT_DRIVE ":\n"
+                                   DOS_PSYQ_3_5_DRIVE ":\\" LINKER " " OPTIONS
+                                   " @PSX.LNK,PSX.CPE,PSX.SYM,PSX.MAP > " LOG "\n",
+                                   folder, psyq35, custom);
+    if (error)
     {
-        die("bad directory %s", dir);
+        die("%s", error);
     }
 }
+
+/* ---------------------------------------------------------------------------------------- after the link */
 
 static int contains_nocase(const char* line, const char* word)
 {
@@ -199,6 +253,35 @@ static int read_log(const char* path)
     return completed && no_errors && !error_lines;
 }
 
+/* the linker must have written the file, in the directory folder, with at least minsize bytes */
+static void check_output(const char* folder, const char* name, long minsize)
+{
+    char path[2 * MAX_PATH];
+    snprintf(path, sizeof path, "%s\\%s", folder, name);
+    if (file_size(path) < minsize)
+    {
+        die("the linker did not write %s", path);
+    }
+}
+
+static void check_results(const char* folder)
+{
+    char log[2 * MAX_PATH];
+    snprintf(log, sizeof log, "%s\\" LOG, folder);
+    if (!read_log(log))
+    {
+        die("the linker's log (%s) does not report a complete link with 0 errors", log);
+    }
+    for (size_t i = 0; i < _countof(OUTPUTS); i++)
+    {
+        check_output(folder, OUTPUTS[i], 65);
+    }
+    for (int i = 0; i < g_noverlays; i++)
+    {
+        check_output(folder, g_overlays[i], 1);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 2)
@@ -224,62 +307,16 @@ int main(int argc, char** argv)
     full_dir(roots.psyq_3_5, psyq35, sizeof psyq35);
     full_dir(CUSTOM_SDK, custom, sizeof custom);
 
-    char path[2 * MAX_PATH];
-    snprintf(path, sizeof path, "%s\\" LINKER, psyq35);
-    if (file_size(path) <= 0)
-    {
-        die("there is no %s (PSYQ_3_5 in tools\\sdkroot.ini)", path);
-    }
-    snprintf(path, sizeof path, "%s\\PSX.LNK", folder);
-    if (file_size(path) <= 0)
-    {
-        die("%s does not exist (tools\\gen_linkscript.exe writes it)", path);
-    }
-    read_overlay_names(path);
+    check_inputs(psyq35, folder);
+    read_overlay_names(folder);
     for (int i = 0; i < g_noverlays; i++)
     {
-        snprintf(path, sizeof path, "%s\\%s", folder, g_overlays[i]);
-        DeleteFileA(path);
-        if (file_size(path) >= 0)
-        {
-            die("cannot delete %s", path);
-        }
+        delete_before_link(folder, g_overlays[i]);
     }
-    snprintf(path, sizeof path, "%s\\LINK.LOG", folder);
-    DeleteFileA(path);
-    if (file_size(path) >= 0)
-    {
-        die("cannot delete %s", path);
-    }
+    delete_before_link(folder, LOG);
 
-    printf("doslink: PSYLINK 2.37 " OPTIONS " @PSX.LNK under DOSBox, in %s\n", g_outdir);
-    fflush(stdout);
-    const char* error = dosbox_run(dosbox, folder,
-                                   "mount " DOS_OUT_DRIVE " \"%s\"\n"
-                                   "mount " DOS_PSYQ_3_5_DRIVE " \"%s\" -t cdrom\n"
-                                   "mount " DOS_CUSTOM_DRIVE " \"%s\" -t cdrom\n"
-                                   DOS_OUT_DRIVE ":\n"
-                                   DOS_PSYQ_3_5_DRIVE ":\\" LINKER " " OPTIONS
-                                   " @PSX.LNK,PSX.CPE,PSX.SYM,PSX.MAP > LINK.LOG\n",
-                                   folder, psyq35, custom);
-    if (error)
-    {
-        die("%s", error);
-    }
-
-    snprintf(path, sizeof path, "%s\\LINK.LOG", folder);
-    if (!read_log(path))
-    {
-        die("the linker's log (%s) does not report a complete link with 0 errors", path);
-    }
-    for (int i = 0; i < 3; i++)
-    {
-        check_output(folder, OUTPUTS[i], 65);
-    }
-    for (int i = 0; i < g_noverlays; i++)
-    {
-        check_output(folder, g_overlays[i], 1);
-    }
+    run_linker(dosbox, folder, psyq35, custom);
+    check_results(folder);
     /* the configuration and the files that DOSBox itself writes are of no use after a good link */
     dosbox_delete_scratch(folder);
     return 0;

@@ -54,7 +54,7 @@ struct tagSELECT_MASK
 {
     USHORT Mode;            // 1 while the tiles are darkening, then 0
     UCHAR Kido;             // grey level subtracted
-    UCHAR Step;             // step of Select_mask_move
+    UCHAR Step;             // step of Select_mask_move: 0 start, 1 darken, 2 done
     union
     {
         ULONG All;          // all four, for clearing
@@ -78,16 +78,16 @@ struct tagSELECT_NAME_ELEM
 // player select: the name sprites
 struct tagSELECT_NAME
 {
-    USHORT Mode;                // 2 sets up the move of the chosen name, 3 moves it
-    USHORT Timer;               // frames of the move left
-    SELECT_NAME_ELEM Elem[4];   // two sprites per player
+    USHORT Mode;                // 0 still; 2 sets up the move of the chosen name; 3 moves it; 4 moved
+    USHORT Timer;               // counts the move down from 40
+    SELECT_NAME_ELEM Elem[4];   // two sprites per player: 0 and 1 left, 2 and 3 right
     DR_MODE Dr_mode[2];         // per display buffer
 };
 
 // player select: one panel
 struct tagSELECT_PANEL_ELEM
 {
-    ULONG On;           // set to 1
+    ULONG On;           // set to 1; nothing reads it
     SPRT S[2][2];       // per display buffer: opaque and semi-transparent
 };
 
@@ -95,7 +95,7 @@ struct tagSELECT_PANEL_ELEM
 struct tagSELECT_PANEL
 {
     USHORT Mode;                // 0 opaque; 1 semi-transparent, fading out
-    USHORT Timer;               // fade count
+    USHORT Timer;               // frames of the fade left; the grey level is 4 times it
     SELECT_PANEL_ELEM Elem[2];  // one per player
     DR_MODE Dr_mode[2];         // per display buffer
 };
@@ -111,7 +111,7 @@ struct tagSELECT_SHADE_ELEM
 // player select: the shades over the two halves of the screen
 struct tagSELECT_SHADE
 {
-    USHORT Mode;                // 0 shading; 1 waiting for the change to end; 2 drawn only
+    USHORT Mode;                // 0 shading; 1 waiting for the change to end; 2 drawn only; 3 not drawn
     USHORT Kido;                // progress of the change of sides, up to 0x80
     SELECT_SHADE_ELEM Elem[2];  // left and right
     DR_MODE Dr_mode[2];         // per display buffer
@@ -120,7 +120,7 @@ struct tagSELECT_SHADE
 // work of the player select screen, at SELECT_WORK_ADDR
 struct tagSELECT_WORK
 {
-    SHORT Walk_spd;         // x speed of the chosen player's walk to the middle
+    SHORT Walk_spd;         // taken from the chosen player's x each frame of the move to the middle
     SHORT unk002;           // unknown
     SHORT Cam_spd;          // z speed of the camera
     SHORT unk006;           // unknown
@@ -148,9 +148,13 @@ struct tagSELECT_WORK
 static VOID Select_mask_init(VOID);
 
 /*
-    step 0 sets Mask.Mode; step 1 raises the grey level by 4 a call up to 0xFF
-    and puts each tile in Ot2 when its Ot_flg byte is 2, else in Ot0; step 2
-    clears Mask.Mode. Queues the two draw modes in every step
+    one frame of darkening the screen. Step 0 sets Mask.Mode; step 1 raises
+    the grey level subtracted by 4 a call up to 0xFF and queues the tiles, a
+    tile with Ot_flg byte 2 in Ot2 and the others in Ot0; step 2 clears
+    Mask.Mode and queues no tiles. Ot2 is drawn before Ot1, where this screen's
+    models, names, shades and panels go, and Ot0 after it, so a tile in Ot2
+    darkens none of those, while a tile in Ot0 darkens what lies under it.
+    Queues the two draw modes in every step
  */
 static VOID Select_mask_move(VOID);
 
@@ -161,8 +165,9 @@ static VOID Select_mask_move(VOID);
 static VOID Select_shade_init(VOID);
 
 /*
-    Shade.Mode 0 changes and draws the shades; 1 does the same and goes on to 2
-    once Shade.Kido has reached 0x80; 2 only draws them
+    runs the shades for a frame. Shade.Mode 0 changes and draws them; 1 does
+    the same and goes on to 2 once Shade.Kido has reached 0x80; 2 only draws
+    them; any other mode draws nothing
  */
 static VOID Select_shade_move(VOID);
 
@@ -172,8 +177,9 @@ static VOID Select_shade_move(VOID);
 static VOID Select_shade_trans(VOID);
 
 /*
-    raises Shade.Kido by 8 up to 0x80 and gives it to the half not chosen, and
-    0x80 less it to the chosen half
+    cross-fades the shades, so that the half not chosen darkens: raises
+    Shade.Kido by 8 up to 0x80 and gives it to that half, and 0x80 less it to
+    the chosen half
  */
 static VOID Select_shade_set(VOID);
 
@@ -183,14 +189,17 @@ static VOID Select_shade_set(VOID);
 static VOID Select_name_init(VOID);
 
 /*
-    Name.Mode 2 sends the two sprites of the chosen player toward their places
-    of Select_name_pos0 or Select_name_pos1 over 40 frames, stops the other two
-    and goes on to 3, which moves the sprites. Then draws them
+    runs the name sprites for a frame and draws them. Name.Mode 2 gives the
+    two sprites of the chosen player speeds that cover the way to their places
+    in Select_name_pos0 or Select_name_pos1 in 40 steps, turns the other two
+    off and goes on to 3. Mode 3 moves the sprites; it takes 41 steps before
+    it goes on to 4, so they end one step past those places
  */
 static VOID Select_name_move(VOID);
 
 /*
-    queues the first sprite of each player's pair while its On is not 0
+    queues the first sprite of each player's pair while its On is not 0; the
+    second sprites are never drawn
  */
 static VOID Select_name_disp(VOID);
 
@@ -201,27 +210,31 @@ static VOID Select_name_disp(VOID);
 static VOID Select_panel_init(VOID);
 
 /*
-    queues the two panels. While Panel.Mode is not 0, counts Panel.Timer down
-    and draws the semi-transparent sprites at four times that grey level
+    queues the two panels. While Panel.Mode is not 0 it fades them out: it
+    counts Panel.Timer down and draws the semi-transparent (additive) sprites
+    at a grey level of four times Panel.Timer
  */
 static VOID Select_panel_move(VOID);
 
 /*
-    task of the player select screen: sets up the geometry and the work, then
-    each frame runs the Select_wk->Main_no routine, the names, the shades, the
-    panels, the player models and Select_pos_disp
+    task of the player select screen, where the left (Leon) or right (Elza)
+    player is chosen: sets up the geometry and the work, then each frame runs
+    the Select_wk->Main_no routine, the names, the shades, the panels, the
+    player models and Select_pos_disp. It ends when Select_exit chains to
+    Game_loop
  */
 static VOID Select_main(VOID);
 
 /*
-    loads the pictures and both player models, sets up the screen and fades it
-    in
+    the first Main_no routine: loads the pictures and both player models, sets
+    up the screen and starts the fade in
  */
 static VOID Select_init(VOID);
 
 /*
-    a decision button goes to the next routine; left or right changes the
-    chosen player once the shades have finished changing
+    the choosing routine: left or right changes the chosen player once the
+    shades have finished changing; Start or one of the four face buttons
+    decides
  */
 static VOID Select_cursor_move(VOID);
 
@@ -237,21 +250,23 @@ static VOID Select_decide(VOID);
 static VOID Select_decide_mask_start(VOID);
 
 /*
-    waits until the tiles are dark, then switches to a cleared background,
-    removes the other player and starts the names moving
+    waits until the tiles are dark (Mask.Mode 0), then switches to a cleared
+    background, stops drawing the shades, removes the other player and starts
+    the names moving
  */
 static VOID Select_decide_mask_wait(VOID);
 
 /*
-    when Select_wk->Timer has run out, sets the speed of the chosen player toward
-    the middle and the camera's, and the timer to 40
+    when Select_wk->Timer has run out (at once, as it is 0), sets the speed of
+    the chosen player toward the middle and the camera's, and the timer to 40
  */
 static VOID Select_decide_walk_set(VOID);
 
 /*
-    moves the chosen player at the speed set, turns him, and moves the camera
-    at a speed that rises each frame;
-    when the timer has run out, sets it to 60 and goes to the next routine
+    each frame moves the chosen player at the speed set, turns the model, and
+    moves the camera forward at a speed that rises by 10 a frame. The frame
+    that finds the timer at 0 sets it to 60 and goes to the next routine, so
+    there are 41 frames of movement for a timer of 40
  */
 static VOID Select_decide_walk(VOID);
 
@@ -267,31 +282,35 @@ static VOID Select_decide_fade_out(VOID);
 static VOID Select_exit(VOID);
 
 /*
-    loads the two player models into G.Enemy[0] and G.Enemy[1], maps their
-    textures, builds their parts and places the extra parts, then loads their
-    weapon hands
+    sets up the two player models in the enemy works G.Enemy[0] (left, Leon)
+    and G.Enemy[1] (right, Elza): loads the player files, maps their textures,
+    builds their parts and places the extra parts, then loads their weapon
+    hands. It leaves G.Ctpage and G.Cclut as they were and sets G.Random
  */
 static VOID Select_pl_set(VOID);
 
 /*
-    builds in Select_wk the room, camera, lights and camera region of the screen
-    and sets the view
+    builds in Select_wk a stand-in room for the screen, with its camera,
+    lights and camera region, makes it G.pRoom and sets the view
  */
 static VOID Select_view_init(VOID);
 
 /*
-    moves and draws the player models in use
+    animates and draws the player models in use
  */
 static VOID Select_pl_move(VOID);
 
 /*
     loads each player's weapon hand file, takes its motion data and maps its
-    picture and model. Both players' models are built in part 11 of G.Enemy[0]
+    picture and model. Both hand models are put into part 11, the weapon hand,
+    of G.Enemy[0], with the same packet area, so G.Enemy[0] is left with the
+    second file's model and G.Enemy[1] keeps its player file's
  */
 static VOID Select_weapon_set(VOID);
 
 /*
-    debug display of the position of pEm and of the camera z; switched off
+    debug display of the position of pEm and of Select_cam_z, which nothing
+    changes; switched off
  */
 static VOID Select_pos_disp(ENEMY_WORK* pEm);
 

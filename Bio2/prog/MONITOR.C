@@ -25,7 +25,8 @@
 // globals without an initialiser
 MONITOR Monitor;            // the task scheduler's state
 
-// overlay tasks: file number (floc[]), entry function, cell holding the load address.
+// overlay tasks, indexed by task number (0 the title, 1-6 stages 1-6): file number (floc[]), entry
+// function, cell holding the load address. All the cells named hold the same address;
 // Stage3_task's entry names Stage2's cell
 LOADTASK Ld_task_tbl[7] =
 {
@@ -43,18 +44,20 @@ VOID Init_scheduler(VOID)
     register LONG i;                // task slot index
     register ULONG* pToT;           // the kernel Table of Tables
 
+    // the tasks are kernel threads. Kernel TCB 0 is the main thread's, the one that runs Scheduler;
+    // slot i uses TCB i + 1
     pToT = (ULONG*)KERNEL_TOT_ADDR;
     for (i = 0; i < 3; i++)
     {
-        Monitor.Task[i].Status = 0;
+        Monitor.Task[i].Tcb_status = 0;
         Monitor.Task[i].pTcb = &((struct TCB*)pToT[KERNEL_TCB_BASE_IDX])[i + 1];
         Monitor.Task[i].pTcb->reg[TCB_SR_REG_IDX] = TCB_SR_INIT;
-        Monitor.Task[i].Exec.gp = GetGp();
+        Monitor.Task[i].Tcb_exec.gp = GetGp();
     }
 
-    Monitor.Task[0].Sp = TASK0_STACK_TOP;
-    Monitor.Task[1].Sp = TASK1_STACK_TOP;
-    Monitor.Task[2].Sp = TASK2_STACK_TOP;
+    Monitor.Task[0].Tcb_init_sp = TASK0_STACK_TOP;
+    Monitor.Task[1].Tcb_init_sp = TASK1_STACK_TOP;
+    Monitor.Task[2].Tcb_init_sp = TASK2_STACK_TOP;
     Monitor.Gp = GetGp();
 }
 
@@ -65,25 +68,27 @@ VOID Scheduler(VOID)
     do
     {
         Monitor.pCtcb = t;
-        switch (t->Status)
+        switch (t->Tcb_status)
         {
-        case 2:
+        // ChangeTh runs the task and returns here when it switches back. Free and suspended
+        // slots match no case
+        case 2:     // start: open a thread at the entry point
             EnterCriticalSection();
-            t->Th = OpenTh((LONG (*)())t->Func, t->Sp, t->Exec.gp);
+            t->Tcb_th = OpenTh((LONG (*)())t->pTcb_pc, t->Tcb_init_sp, t->Tcb_exec.gp);
             ExitCriticalSection();
-            t->Status = 0x7F;
-            ChangeTh(t->Th);
+            t->Tcb_status = 0x7F;
+            ChangeTh(t->Tcb_th);
             break;
 
-        case 1:
-            if (--t->Sleep_ctr > 0)
+        case 1:     // sleeping
+            if (--t->Tcb_sleep_ctr > 0)
             {
                 break;
             }
             // fall through
-        case 4:
-            t->Status = 0x7F;
-            ChangeTh(t->Th);
+        case 4:     // resume; nothing stores this state
+            t->Tcb_status = 0x7F;
+            ChangeTh(t->Tcb_th);
             break;
         }
         t++;
@@ -107,26 +112,26 @@ VOID Task_lchain(ULONG Task_no)
 
 VOID Task_execute(INT Level, VOID (*func)())
 {
-    Monitor.Task[Level].Func = func;
-    Monitor.Task[Level].Status = 2;
+    Monitor.Task[Level].pTcb_pc = func;
+    Monitor.Task[Level].Tcb_status = 2;
 }
 
 VOID Task_sleep(ULONG Sleep_counter)
 {
     TASK* t = Monitor.pCtcb;        // the current task's slot
 
-    t->Sleep_ctr = Sleep_counter;
-    t->Status = 1;
-    ChangeTh(0xFF000000);
+    t->Tcb_sleep_ctr = Sleep_counter;
+    t->Tcb_status = 1;
+    ChangeTh(0xFF000000);       // the main thread's handle: back to Scheduler
 }
 
 VOID Task_exit(VOID)
 {
     TASK* t = Monitor.pCtcb;        // the current task's slot
 
-    t->Status = 0;
+    t->Tcb_status = 0;
     EnterCriticalSection();
-    CloseTh(t->Th);
+    CloseTh(t->Tcb_th);
     ExitCriticalSection();
     ChangeTh(0xFF000000);
 }
@@ -135,11 +140,11 @@ VOID Task_kill(ULONG Level)
 {
     TASK* t = &Monitor.Task[Level]; // slot Level
 
-    if (t->Status != 0)
+    if (t->Tcb_status != 0)
     {
-        t->Status = 0;
+        t->Tcb_status = 0;
         EnterCriticalSection();
-        CloseTh(t->Th);
+        CloseTh(t->Tcb_th);
         ExitCriticalSection();
     }
 }
@@ -148,20 +153,22 @@ VOID Task_chain(VOID (*func)())
 {
     TASK* t = Monitor.pCtcb;        // the current task's slot
 
-    t->Status = 2;
-    t->Func = func;
+    // the slot is left in the start state, so Scheduler opens a new thread at func when it next
+    // reaches the slot
+    t->Tcb_status = 2;
+    t->pTcb_pc = func;
     EnterCriticalSection();
-    CloseTh(t->Th);
+    CloseTh(t->Tcb_th);
     ExitCriticalSection();
     ChangeTh(0xFF000000);
 }
 
 VOID Task_suspend(ULONG Level)
 {
-    Monitor.Task[Level].Status |= 0x40;
+    Monitor.Task[Level].Tcb_status |= 0x40;
 }
 
 VOID Task_signal(ULONG Level)
 {
-    Monitor.Task[Level].Status &= ~0x40;
+    Monitor.Task[Level].Tcb_status &= ~0x40;
 }

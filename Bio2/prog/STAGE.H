@@ -13,8 +13,8 @@
 
 #include "DEF\TYPES.H"
 
-// head tables of the stage units that their enemy sources read. Each STAGEn.C defines them, static, ahead of the
-// sources it includes (Em_life_tbl by including DEF\EM_LIFE.H)
+// the table at the head of each stage unit that enemy sources read. Each STAGEn.C defines it, static, ahead of the
+// sources it includes, by including DEF\EM_LIFE.H
 extern USHORT Em_life_tbl[40][16];      // life an enemy starts with, by Id - 0x10 and a random number 0-15
 
 #endif      // STAGE_H

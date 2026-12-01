@@ -20,23 +20,25 @@
 /*
     per-frame routine of the character with id 0x49: applies falling, searches
     the route to Goal_x / Goal_z (SPL_FREE), runs the Routine_0 routine, then
-    the collision, neck, sound and shadow work. While STOP_ENEMY_MOVE or Sc_id
+    the collision, neck, sound and shadow work. While STOP_ENEMY_MOVE or Type
     bit 5 is set, only the shadow is drawn
  */
 static VOID Em49(VOID);
 
 /*
-    sets up the character, with Life -1, and starts its first motion; with Sc_id
-    bit 6 set it starts in Routine_0 4, Routine_1 6
+    sets up the character: Life -1, hit size, shadow, neck (it looks at the
+    player) and the first frame of motion 2. With Type bit 6 set it starts in
+    Routine_0 4, Routine_1 6
  */
 static VOID Em49_Init(VOID);
 
 /*
-    looks with Spl_near_em_ck for an enemy within 15000: sets the whole of Sc_id
-    to 1 when one is found, else to 0. Takes the point 1500 from the player at
-    the angle that gives (0x800 when no enemy is found), relative to the player's
-    heading, stores it in Goal_x / Goal_z (SPL_FREE) and its distance from the
-    character in SPL_DIST, and runs the move type of Sc_id
+    picks the point near the player to head for, then runs the move type. Looks
+    with Spl_near_em_ck for an enemy within 15000 and sets the whole of Type to
+    1 when one is found, else to 0. The point is 1500 from the player: on the
+    far side from that enemy, or, with none, straight behind him. Stores it in
+    Goal_x / Goal_z (SPL_FREE) and its distance from the character in SPL_DIST,
+    and runs the move type of the work's Type (for Type 1 see Em49_move_tbl)
  */
 static VOID Em49_Move(VOID);
 

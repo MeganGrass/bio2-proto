@@ -15,7 +15,7 @@
 
 VOID Cut_check(VOID)
 {
-    VCUT* cp = G.Cccut_next + 1;    // switch region being tested
+    VCUT* cp = G.Cccut_next + 1;    // switch region being tested; the cut's first record is none
 
     while (cp->Fcut == G.Next_cut_no)
     {
@@ -50,7 +50,7 @@ VCUT* Ccut_serach(ULONG cut)
 
 INT Hit_ck_point4(LONG* pos, VCUT* cp)
 {
-    INT x;                          // point relative to the corner
+    INT x;                          // point x relative to the corner
     INT y;                          // point z relative to the corner
     INT ax;                         // first edge x
     INT ay;                         // first edge z
@@ -59,6 +59,9 @@ INT Hit_ck_point4(LONG* pos, VCUT* cp)
     INT ox;                         // first corner x
     INT oy;                         // first corner z
 
+    // the quad is the overlap of the corner angle at point 0 and the one at point 2. (ax, ay)
+    // and (bx, by) are a corner's edges to points 1 and 3, (x, y) the point, all taken from that
+    // corner; the cross products' signs say whether the point lies between the two edges
     ox = cp->Xz[0][0];
     oy = cp->Xz[0][1];
     x = pos[0] - ox;
@@ -73,6 +76,7 @@ INT Hit_ck_point4(LONG* pos, VCUT* cp)
         return 0;
     }
 
+    // move the origin to point 2; from there the two signs are the other way round
     x -= cp->Xz[2][0] - ox;
     y -= cp->Xz[2][1] - oy;
     ax -= cp->Xz[2][0] - ox;

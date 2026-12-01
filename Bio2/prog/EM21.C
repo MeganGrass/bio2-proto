@@ -27,7 +27,7 @@
 #include "EM21.H"
 #include "DEF\FLAG.H"
 
-static AT_SIZE Em21_at = { 0, 0, 0, 200, 180, 200 };    // hit size of the crow
+static AT_SIZE Em21_at = { 0, 0, 0, 200, 180, 200 };    // hit size of the crow: radius 200, half height 180
 static AT_SIZE* Em21_at_size = &Em21_at;                // the hit size given to pAt_size
 static VECTOR Em21_esp_pos = { 0, 0, 0, 0 };            // position given to the effects set on a matrix
 
@@ -44,7 +44,9 @@ static CODE_PTR Em21_routine_0[8] =
     &Em21_Dead         // 7 //
 };
 
-// Em21_Move: branch routines by Routine_1
+// Em21_Move: branch routines by Routine_1. Moves 0-3 are perched, 4 take-off, 5 climb, 6 hover,
+// 7 landing, 8 touchdown, 9 flight, 10 and 11 the swoop, 12 and 13 the grab, 14 flee, 15 and 16
+// joining a grab and 17 flying to the dead player
 static CODE_PTR Em21_br_tbl[18] =
 {
     &Em21_mv_wait_br,         // 0 //
@@ -90,7 +92,7 @@ static CODE_PTR Em21_mv_tbl[18] =
     &Em21_mv_feed          // 17 //
 };
 
-// Em21_Die: death routines by Routine_1
+// Em21_Die: death routines by Routine_1, the weapon number or blast value of the hit
 static CODE_PTR Em21_die_tbl[21] =
 {
     &Em21_die_fall,       // 0 //
@@ -138,21 +140,23 @@ static CODE_PTR Pldie_Em21_tbl[1] = { &Em21_pldie00 };
 static VOID Em21(VOID)
 {
     EM21_FREE(G.pEm)->Rnd = Rnd();
-    if (Flg_ck(G.SaveData.Room_flg, 0x1F) && G.pEm->Routine_0 == 4 && (G.pEm->Sc_id & 0x40))
+    if (Flg_ck(G.SaveData.Room_flg, ROOM_EVENT_31) && G.pEm->Routine_0 == 4 && (G.pEm->Type & 0x40))
     {
         G.pEm->Routine_0 = 3;
         Em21_r1_set(0);
-        Flg_off(G.SaveData.Room_flg, 0x1F);
+        Flg_off(G.SaveData.Room_flg, ROOM_EVENT_31);
     }
-    if (Flg_ck(G.SaveData.Room_flg, 0x1D) && G.Player.Routine_0 == 5 && G.Player.Routine_2 < 3)
+    if (Flg_ck(G.SaveData.Room_flg, ROOM_EVENT_29) && G.Player.Routine_0 == 5 && G.Player.Routine_2 < 3)
     {
         G.Player.Routine_2 = 3;
     }
-    if (!(G.Stop_flg & STOP_ENEMY_MOVE) || (G.pEm->Sc_id & 0x20))
+    if (!(G.Stop_flg & STOP_ENEMY_MOVE) || (G.pEm->Type & 0x20))
     {
+        // floors are 1800 apart and up is negative y; the ground is searched from floor 7 down
         G.pEm->nFloor = G.pEm->Pos_y / -1800;
         G.pEm->Ground = Sca_get_ground((VECTOR*)&G.pEm->Pos_x, G.pEm->pAt_size->W, 8, 0x400);
         Em21_routine_0[G.pEm->Routine_0]();
+        // collisions with the player, the other enemies and the room
         Oba_set_ofs(G.pEm);
         EM21_FREE(G.pEm)->Oba_hit = Oba_ck_hit((ENEMY_WORK*)&G.Player, G.pEm);
         Oba_ck_em();
@@ -185,7 +189,7 @@ static VOID Em21_Init(VOID)
     *(ULONG*)&G.pEm->Routine_0 = 1;
     EM21_FREE(G.pEm)->Base_y = G.pEm->Pos_y;
     G.pEm->Pos_y -= 400;
-    if (G.pEm->Sc_id & 0x10)
+    if (G.pEm->Type & 0x10)
     {
         EM21_FREE(G.pEm)->Atk_flg = 0;
     }
@@ -193,7 +197,7 @@ static VOID Em21_Init(VOID)
     {
         EM21_FREE(G.pEm)->Atk_flg = 1;
     }
-    if (G.pEm->Sc_id & 0x40)
+    if (G.pEm->Type & 0x40)
     {
         *(ULONG*)&G.pEm->Routine_0 = 4;
     }
@@ -205,6 +209,7 @@ static VOID Em21_Move(VOID)
     INT dz;    // distance to the player, z
 
     EM21_FREE(G.pEm)->Sight_flg = Sight_ck_pl();
+    // the 2 of a frame without a result clears the flag too
     EM21_FREE(G.pEm)->Sight_flg &= EM21_SIGHT_SEE_PL;
     dx = G.Player.Pos_x - G.pEm->Pos_x;
     dz = G.Player.Pos_z - G.pEm->Pos_z;
@@ -216,6 +221,7 @@ static VOID Em21_Move(VOID)
     }
     Em21_br_tbl[G.pEm->Routine_1]();
     Em21_mv_tbl[G.pEm->Routine_1]();
+    // Be_flg bits 29-31 say which weapon aims can hit the crow: down, level, up
     G.pEm->Be_flg &= 0x1FFFFFFF;
     if (EM21_FREE(G.pEm)->Pl_dy > 4000)
     {
@@ -256,7 +262,7 @@ static VOID Em21_mv_wait_br(VOID)
         Em21_r1_set(EM21_FREE(G.pEm)->Rnd & 3);
     }
     pEm = G.pEm;
-    if (pEm->Sc_id < 0x80)
+    if (pEm->Type < 0x80)
     {
         near_pl = EM21_FREE(pEm)->Pl_dist < 5000;
     }
@@ -352,6 +358,8 @@ static VOID Em21_mv_take_off(VOID)
         G.pEm->Routine_2++;
         // fall through
     case 1:
+        // a wing beat: upward speed again, which gravity (6 a frame) takes away; motion frame 8
+        // starts the next beat
         EM21_FREE(G.pEm)->Spd_y = -80;
         G.pEm->Spd_x = 60;
         G.pEm->Routine_2++;
@@ -391,6 +399,7 @@ static VOID Em21_mv_up(VOID)
         G.pEm->Routine_2++;
         // fall through
     case 1:
+        // wing beats as in Em21_mv_take_off, stronger
         EM21_FREE(G.pEm)->Spd_y = -120;
         G.pEm->Spd_x = 160;
         G.pEm->Routine_2++;
@@ -450,6 +459,7 @@ static VOID Em21_mv_landing(VOID)
         G.pEm->Routine_2++;
         // fall through
     case 1:
+        // glide: forward and downward, both speeding up
         if (EM21_FREE(G.pEm)->Cnt-- == 0)
         {
             G.pEm->Routine_2++;
@@ -473,6 +483,7 @@ static VOID Em21_mv_landing(VOID)
         Add_speedXZ(0);
         break;
     case 3:
+        // brake the fall (this adds to the forward speed too)
         G.pEm->Spd_x += 9;
         EM21_FREE(G.pEm)->Spd_y -= 9;
         G.pEm->Pos_y += EM21_FREE(G.pEm)->Spd_y;
@@ -527,6 +538,7 @@ static VOID Em21_mv_flight_br(VOID)
         {
             Em21_r1_set(9);
         }
+        // this branch routine runs only in move 9, so the test for move 6 does not succeed here
         else if ((EM21_FREE(G.pEm)->Rnd & 0x80) || G.pEm->Routine_1 == 6)
         {
             Em21_land_ck();
@@ -543,7 +555,7 @@ static VOID Em21_mv_flight_br(VOID)
     if (EM21_FREE(G.pEm)->Sight_flg && EM21_FREE(G.pEm)->Atk_flg && EM21_FREE(G.pEm)->Pl_dist < 10000
         && EM21_FREE(G.pEm)->Atk_cnt < 3)
     {
-        Em21_r1_set(G.pEm->Sc_id < 0x80 ? 12 : 10);
+        Em21_r1_set(G.pEm->Type < 0x80 ? 12 : 10);
     }
 }
 
@@ -609,6 +621,7 @@ static VOID Em21_mv_crash_f(VOID)
         G.pEm->Routine_2++;
         // fall through
     case 1:
+        // rise or sink by a random step until 3600-5400 above Base_y
         Goto00((VECTOR*)&G.Player.Pos_x, 0x32);
         if (EM21_FREE(G.pEm)->Base_y - 3600 < G.pEm->Pos_y)
         {
@@ -671,6 +684,8 @@ static VOID Em21_mv_crash(VOID)
         G.pEm->Routine_2++;
         // fall through
     case 1:
+        // the first part of the dive, without a hit test. Be_flg bits 1 and 6 take the crow out
+        // of the collisions between works and with room objects
         G.pEm->Be_flg |= 2;
         G.pEm->Be_flg |= 0x40;
         if (EM21_FREE(G.pEm)->Cnt-- == 0)
@@ -714,6 +729,8 @@ static VOID Em21_mv_crash(VOID)
             }
             Em21_pl_blood_set();
         }
+        // one effect a frame, its magnification shrinking. A 1 or 2 that Em21_near_turn left in
+        // Cnt2 spawns effects here too, without a hit
         if (EM21_FREE(G.pEm)->Cnt2)
         {
             Esp_call(EM21_FREE(G.pEm)->Cnt2 << 11, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[2].Workm,
@@ -754,6 +771,7 @@ static VOID Em21_mv_peck_f(VOID)
             Em21_motion_set(4);
             G.pEm->Spd_x = 180;
         }
+        // up while less than 2000 above the player, else down
         EM21_FREE(G.pEm)->Spd_y = EM21_FREE(G.pEm)->Rnd & 0x3F;
         if (EM21_FREE(G.pEm)->Pl_dy < 2000)
         {
@@ -762,6 +780,7 @@ static VOID Em21_mv_peck_f(VOID)
         G.pEm->Routine_2++;
         break;
     case 1:
+        // at the end of each motion step 0 picks the motion and speeds anew
         if (Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200))
         {
             G.pEm->Routine_2--;
@@ -769,6 +788,7 @@ static VOID Em21_mv_peck_f(VOID)
         G.pEm->Pos_y += EM21_FREE(G.pEm)->Spd_y;
         Goto00((VECTOR*)&G.Player.Pos_x, 0x32);
         Add_speedXZ(0);
+        // the collision of the last frame touched the player: grab him
         if (EM21_FREE(G.pEm)->Oba_hit)
         {
             EM21_FREE(G.pEm)->Sig_sent = 1;
@@ -829,6 +849,7 @@ static VOID Em21_mv_peck(VOID)
         G.pEm->Timer0 -= Gacha_ch() * 3 + 1;
         if (G.pEm->Timer0 < 0)
         {
+            // Em21_pldm00 goes on from its looping step 2 to step 3, the release
             G.Player.Routine_2++;
             EM21_FREE(G.pEm)->Sig_sent = 1;
             G.Room_enemy_flg = (G.Room_enemy_flg & 0xFFF) | EM21_SIG_RELEASE;
@@ -902,6 +923,7 @@ static VOID Em21_mv_join_f(VOID)
         G.pEm->Routine_2++;
         break;
     case 1:
+        // a finished motion goes back to step 0, which counts Atk_cnt again
         if (Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200))
         {
             G.pEm->Routine_2--;
@@ -983,13 +1005,15 @@ static VOID Em21_die_fall(VOID)
         G.pEm->Routine_3++;
         G.pEm->Spd_x = 0;
         G.pEm->Cdir_z = 0;
-        G.Room_enemy_flg++;
+        G.Room_enemy_flg++;    // one more for each crow death (FLAG.H)
         if (EM21_FREE(G.pEm)->Atk_flg)
         {
+            // let another crow attack in this one's place; clears bits 8-11
             G.Room_enemy_flg = (G.Room_enemy_flg & 0xF0FF) | EM21_SIG_NEW_ATK;
         }
         // fall through
     case 1:
+        // roll up to a quarter turn while falling, drifting forward
         G.pEm->Cdir_z += 140;
         if (G.pEm->Cdir_z > 1024)
         {
@@ -1015,6 +1039,7 @@ static VOID Em21_die_fall(VOID)
         {
             G.pEm->Routine_0 = 7;
             Em21_r1_set(0);
+            // out of the collisions between works and with room objects
             G.pEm->Be_flg |= 2;
             G.pEm->Be_flg |= 0x40;
         }
@@ -1037,6 +1062,8 @@ static VOID Em21_die_bomb(VOID)
         }
         Snd_se_enem(3);
         G.pEm->Life = -1;
+        // blow parts 0-12 apart (Be_flg 0x8, with 0x40 to keep the world matrix, JOINT.H) and
+        // set up the work of Parts_bomb: speed along y (up is negative), gravity, blast frame
         for (i = 0; i < 13; i++)
         {
             parts = &G.pEm->pSin_parts_ptr[i];
@@ -1136,7 +1163,7 @@ static VOID Em21_Scenario(VOID)
     dz = G.Player.Pos_z - G.pEm->Pos_z;
     EM21_FREE(G.pEm)->Pl_dist = SquareRoot0(dx * dx + dz * dz);
     EM21_FREE(G.pEm)->Pl_dy = G.Player.Pos_y - G.pEm->Pos_y;
-    if (Flg_ck(G.SaveData.Room_flg, 0x1D) && G.pEm->Routine_1 != 3)
+    if (Flg_ck(G.SaveData.Room_flg, ROOM_EVENT_29) && G.pEm->Routine_1 != 3)
     {
         Em21_r1_set(3);
     }
@@ -1209,7 +1236,7 @@ static VOID Em21_sce_rush(VOID)
                 *(USHORT*)&G.Player.Routine_2 = 0;
             }
             Em21_r1_set(2);
-            Flg_on(G.SaveData.Room_flg, 0x1C);
+            Flg_on(G.SaveData.Room_flg, ROOM_EVENT_28);
         }
         break;
     }
@@ -1273,18 +1300,22 @@ static VOID Em21_sce_crash(VOID)
     switch (G.pEm->Routine_2)
     {
     case 0:
+        // set up again every frame until ROOM_EVENT_30 lets the step advance. Step 1 runs right
+        // after, so the speeds applied below are 100 and 193
         Em21_motion_set(4);
         G.pEm->Spd_x = 80;
         EM21_FREE(G.pEm)->Acc_y = 20;
         EM21_FREE(G.pEm)->Spd_y = 200;
         EM21_FREE(G.pEm)->Turn = 5;
         EM21_FREE(G.pEm)->Cnt = 9;
-        if (Flg_ck(G.SaveData.Room_flg, 0x1E))
+        if (Flg_ck(G.SaveData.Room_flg, ROOM_EVENT_30))
         {
             G.pEm->Routine_2++;
         }
         // fall through
     case 1:
+        // bits 1 and 6: no collisions between works or with room objects; bit 3: Sca_ck_hit
+        // skips the room
         G.pEm->Be_flg |= 2;
         G.pEm->Be_flg |= 0x40;
         G.pEm->Be_flg |= 8;
@@ -1365,6 +1396,8 @@ static VOID Em21_pldm00(VOID)
     switch (G.Player.Routine_2)
     {
     case 0:
+        // steps: 0-1 caught (sub motion 0), 2 held (motion 1, until the crow or Em21 moves
+        // Routine_2 on), 3-4 release (motion 2)
         G.Status_flg |= STAT_BG_HOLD | STAT_PL_BUSY;
         G.Player.Neck_flg = NECK_FLG_DISABLE;
         G.Player.Move_no = 0;
@@ -1546,6 +1579,8 @@ static VOID Em21_kage_set(VOID)
     else
     {
         G.pEm->Life = 0;
+        // Pos_y - Ground is minus the height over the ground, so size and grey level fall as the
+        // crow rises. The shadow is drawn subtractively: a lower grey darkens the floor less
         size = ((G.pEm->Pos_y - G.pEm->Ground) >> 4) + 400;
         if (size < 50)
         {
@@ -1565,7 +1600,7 @@ static VOID Em21_kage_set(VOID)
 
 static VOID Em21_signal_ck(VOID)
 {
-    if ((G.Room_enemy_flg & EM21_SIG_GRAB) && G.pEm->Sc_id < 0x80)
+    if ((G.Room_enemy_flg & EM21_SIG_GRAB) && G.pEm->Type < 0x80)
     {
         if (EM21_FREE(G.pEm)->Sig_sent)
         {
@@ -1597,7 +1632,7 @@ static VOID Em21_signal_ck(VOID)
             G.Room_enemy_flg = (G.Room_enemy_flg & 0xFFF) | EM21_SIG_FEED;
         }
         EM21_FREE(G.pEm)->Sig_sent = 0;
-        if (G.pEm->Routine_1 >= 4 && G.pEm->Sc_id != 0x80)
+        if (G.pEm->Routine_1 >= 4 && G.pEm->Type != 0x80)
         {
             Em21_r1_set(17);
         }

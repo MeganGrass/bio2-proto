@@ -15,7 +15,8 @@
 #include "EM_SUB.H"
 #include "JOINT.H"
 
-// enemy placement record of a room's enemy table
+// enemy placement record of a room's enemy table. No code reads these tables (enemies are
+// placed by the room scripts, Sce_em_set), so the members' meanings rest on the values
 struct tagROOM_ENEMY_TBL
 {
     SHORT Pos_x;            // x position
@@ -55,15 +56,19 @@ VOID Enemy_work_clr(VOID);
 VOID Em_set(VOID);
 
 /*
-    runs the routine of every enemy in use, with G.pEm set to it, and clears its
-    Water afterwards
+    once per frame, runs the routine of every enemy in use (and so of the id 0x40+
+    characters in enemy slots), with G.pEm set to it, and clears its Water
+    afterwards. Walks the slots until it has run as many works as G.Enemy_num
+    held on entry
  */
 VOID Enemy_move(VOID);
 
 /*
-    takes ofs from the space of a body part to world space and stores that
-    position in pos. Returns nonzero when it is, in x and z, closer to pEm than
-    the sum of pEm's hit radius and the radius passed in pos->vx
+    hit test of a point on a body part, such as a hand, against pEm: takes ofs
+    from the part's space to world space and returns 1 when that point is, in x
+    and z, closer to pEm's position than the sum of pEm's hit radius (pAt_size
+    ->W) and the point's own radius, else 0. pos->vx passes that radius in, and
+    pos gets the world position
  */
 INT Parts_hit_ck(PARTS_W* parts, SVECTOR* ofs, SVECTOR* pos, ENEMY_WORK* pEm);
 

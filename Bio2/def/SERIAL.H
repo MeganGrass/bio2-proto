@@ -15,6 +15,6 @@
 
 // UCHAR Serial_no[35] = "CAPCOM-Nov  6 1996-13:09:19-CAPCOM";
 
-UCHAR Serial_no[35] = "CAPCOM-Nov 29 2026-22:52:34-CAPCOM";
+UCHAR Serial_no[35] = "CAPCOM-Nov 30 2026-20:32:01-CAPCOM";
 
 #endif // SERIAL_H

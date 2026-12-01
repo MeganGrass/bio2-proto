@@ -28,7 +28,7 @@
 #include "EM23.H"
 #include "DEF\FLAG.H"
 
-static AT_SIZE Em23_at = { 1000, -720, 0, 2200, 720, 800 };           // hit size of the character
+static AT_SIZE Em23_at = { 1000, -720, 0, 2200, 720, 800 };           // hit size; Em23_climb changes its radii
 static AT_SIZE Em23_down_at = { 1000, -630, 0, 800, 630, 400 };       // a smaller hit size, not selected
 static AT_SIZE* Em23_at_size_tbl[2] = { &Em23_at, &Em23_down_at };    // Em23_Init gives pAt_size the first
 static VECTOR Em23_esp_ofs = { 650, 0, 0 };                           // offset of the blood effect from part 15
@@ -91,7 +91,7 @@ static CODE_PTR Em23_mv_tbl[16] =
 // motion frames of Em23_jump_bite that hit the player
 static UCHAR Em23_bite_frame[3] = { 19, 20, 21 };
 
-// Em23_Damage: reactions on land, by Routine_1
+// Em23_Damage: reactions on land, by Routine_1 (the weapon of the hit; Blast_ck stores Blast_rtn)
 static CODE_PTR Em23_dm_tbl[22] =
 {
     &Em23_dm_flinch,    // 0 //
@@ -166,7 +166,8 @@ static CODE_PTR Pldamage_Em23_tbl[4] =
 // player death routines, by G.Player.Routine_1
 static CODE_PTR Pldie_Em23_tbl[2] = { &Em23_pldie00, &Em23_pldie00 };
 
-// turn motions by kind of turn: for a negative, zero and positive turn
+// turn motions by kind of turn (Em23_turn_motion_set): for a negative, zero and positive turn; the
+// fourth byte of a row is not read
 static UCHAR Em23_turn_motion[3][4] =
 {
     { 14, 14, 15 },
@@ -179,7 +180,7 @@ static VOID Em23(VOID)
     Print8(0x280010, 0, "R0:%x", *(ULONG*)&G.pEm->Routine_0);
     if (!(G.Stop_flg & STOP_ENEMY_MOVE))
     {
-        if (!(G.pEm->Sc_id & 0x20))
+        if (!(G.pEm->Type & 0x20))
         {
             Em23_routine_0[G.pEm->Routine_0]();
             Oba_set_ofs(G.pEm);
@@ -196,7 +197,7 @@ static VOID Em23_Init(VOID)
     ULONG i;           // part number
     PARTS_W* parts;    // the part
 
-    *(ULONG*)&G.pEm->Routine_0 = 0x601;
+    *(ULONG*)&G.pEm->Routine_0 = 0x601;    // Routine_0 1, Routine_1 6: waiting in the water
     G.pEm->Move_no = 4;
     G.pEm->Move_cnt = 0;
     G.pEm->Hokan_flg = 0;
@@ -217,9 +218,9 @@ static VOID Em23_Init(VOID)
     G.pEm->Be_flg &= 0x1FFFFFFF;
     G.pEm->pAt_size = Em23_at_size_tbl[0];
     Kage_work_set(0, 0, G.pEm->pAt_size->W + 100, G.pEm->pAt_size->D + 200, &G.pEm->Kage, 0x808080);
-    if (G.pEm->Sc_id & 1)
+    if (G.pEm->Type & 1)
     {
-        *(ULONG*)&G.pEm->Routine_0 = 0x01000001;
+        *(ULONG*)&G.pEm->Routine_0 = 0x01000001;    // Routine_0 1, Routine_1 0, Routine_3 1
         G.pEm->Move_no = 0;
         EM23_FREE(G.pEm)->Water = EM23_WATER_LAND;
         G.pEm->Pos_y = G.pEm->nFloor * -1800;
@@ -238,6 +239,7 @@ static VOID Em23_Init(VOID)
 static VOID Em23_Move(VOID)
 {
     EM23_FREE(G.pEm)->Sight = Sight_ck_pl();
+    // 0 or 1 ends a cycle of sight checks and updates the flag; 2 means no result this frame
     if (!((USHORT)EM23_FREE(G.pEm)->Sight >> 1))
     {
         EM23_FREE(G.pEm)->Sight_flg &= ~EM23_SIGHT_SEE_PL;
@@ -247,6 +249,7 @@ static VOID Em23_Move(VOID)
         + (G.Player.Pos_z - G.pEm->Pos_z) * (G.Player.Pos_z - G.pEm->Pos_z));
     Em23_br_tbl[G.pEm->Routine_1]();
     Em23_mv_tbl[G.pEm->Routine_1]();
+    // Be_flg bits 29-31: the weapon aims that can hit it, down, level and up (Weapon_at_ck)
     G.pEm->Be_flg &= 0x1FFFFFFF;
     G.pEm->Be_flg |= 0x40000000;
     Em_atk_flg_set29(2500);
@@ -341,6 +344,8 @@ static VOID Em23_threat(VOID)
 
 static VOID Em23_walk_br(VOID)
 {
+    // Sca_info bits 0-1 are the step flags of the last entry hit, bits 4-7 the direction to it
+    // (16 steps a turn): true when that is within 0x200, an eighth of a turn, of the heading
     if ((G.pEm->Sca_info & 3) && ((((G.pEm->Sca_info & 0xF0) << 4) - G.pEm->Cdir_y + 0x200) & 0xFFF) < 0x400)
     {
         G.pEm->unk09F = G.pEm->Sca_info;
@@ -378,6 +383,7 @@ static VOID Em23_walk(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
     }
+    // a new random speed and turn step every frame; the turn step set above is replaced before use
     G.pEm->Spd_x = (Rnd() & 0x3F) + 60;
     G.pEm->unk09E = (Rnd() & 0x1F) + 6;
     Goto00((VECTOR*)&G.Player.Pos_x, (SCHAR)G.pEm->unk09E);
@@ -395,6 +401,8 @@ static VOID Em23_jump_bite(VOID)
     USHORT i;          // index into Em23_bite_frame
     PARTS_W* parts;    // the body parts
 
+    // steps: 0-1 the start of the jump, 2 in the air, 3 landed. Steps that return skip the
+    // movement at the end
     switch (G.pEm->Routine_2)
     {
     case 0:
@@ -416,12 +424,13 @@ static VOID Em23_jump_bite(VOID)
         break;
     case 2:
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+        // a parabola: this frame's rise is 100 - 10 * Timer0. Nonzero once it is back on the ground
         if (Jump_move(G.pEm->Spd_x, 100, -10, G.pEm->Ground))
         {
             G.pEm->Routine_2 = 3;
             G.pEm->Spd_x = 50;
             G.pEm->Damage_flg = 0;
-            G.pEm->Move_cnt = 33;
+            G.pEm->Move_cnt = 33;    // the landing continues the motion from frame 33
             return;
         }
         if (!G.Player.Damage_flg)
@@ -446,6 +455,7 @@ static VOID Em23_jump_bite(VOID)
                 G.Player.Life -= 0;    // the hit takes no Life
                 EM23_FREE(G.pEm)->Atck_wait = 100;
                 G.Player.Routine_0 = 2;
+                // damage routine 3 when the player faces within a quarter turn of this heading, else 2
                 G.Player.Routine_1 = Cdir_ck((ENEMY_WORK*)&G.Player) + 2;
                 G.Player.Routine_2 = 0;
                 if (G.Player.Life < 0)
@@ -503,7 +513,7 @@ static VOID Em23_swim_br(VOID)
             return;
         }
         if (EM23_FREE(G.pEm)->Pl_dist > 5000 && (EM23_FREE(G.pEm)->Sight_flg & EM23_SIGHT_SEE_PL)
-            && (Rnd() & 1) * (Rnd() & 1))
+            && (Rnd() & 1) * (Rnd() & 1))    // 1 when both random bits are set: one time in four
         {
             G.pEm->Routine_1 = 6;
             G.pEm->Routine_2 = 0;
@@ -518,6 +528,7 @@ static VOID Em23_swim_br(VOID)
             G.pEm->Ground = G.pEm->nFloor * -1800;
             return;
         }
+        // a floor step ahead, tested as in Em23_walk_br
         if ((G.pEm->Sca_info & 3) && ((((G.pEm->Sca_info & 0xF0) << 4) - G.pEm->Cdir_y + 0x200) & 0xFFF) < 0x400)
         {
             G.pEm->unk09F = G.pEm->Sca_info;
@@ -527,6 +538,8 @@ static VOID Em23_swim_br(VOID)
             return;
         }
     }
+    // not 0: the player is more than 1000 (about 88 degrees) off the heading. The turn routines
+    // get its sign in Timer0
     turn = Goto00_ck((VECTOR*)&G.Player.Pos_x, 1000);
     EM23_FREE(G.pEm)->Turn = turn;
     if (turn)
@@ -569,6 +582,7 @@ static VOID Em23_swim(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
     }
+    // speed and turn step as in Em23_walk
     G.pEm->Spd_x = (Rnd() & 0x3F) + 60;
     G.pEm->unk09E = (Rnd() & 0x1F) + 6;
     Goto00((VECTOR*)&G.Player.Pos_x, (SCHAR)G.pEm->unk09E);
@@ -577,8 +591,8 @@ static VOID Em23_swim(VOID)
     {
         if (!EM23_FREE(G.pEm)->Rise_wait--)
         {
-            EM23_FREE(G.pEm)->Rise_wait = 0;
-            G.pEm->Pos_y -= 50;
+            EM23_FREE(G.pEm)->Rise_wait = 0;    // the decrement took it below 0
+            G.pEm->Pos_y -= 50;    // y grows downward
             if (G.pEm->Pos_y < -1200)
             {
                 G.pEm->Pos_y = -1200;
@@ -607,12 +621,14 @@ static VOID Em23_dive(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
         G.pEm->Spd_x = 20;
+        // with both bits set Weapon_at_ck passes over it
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY | DAMAGE_FLG_REHIT;
         // fall through
     case 1:
         G.pEm->Routine_2 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, G.pEm->Routine_3 & 1, 0x200);
         if (G.pEm->Move_cnt >= 4)
         {
+            // sinks 70 a frame faster each frame until it reaches the floor
             if (Jump_move(G.pEm->Spd_x, 0, -70, G.pEm->Ground))
             {
                 G.pEm->Routine_2 = 2;
@@ -811,10 +827,12 @@ static VOID Em23_climb(VOID)
 {
     SHORT turn;    // turn toward the wall in this frame
 
+    // steps: 0 face the floor step, 1-2 climb, 3 end on the new floor
     switch (G.pEm->Routine_2)
     {
     case 0:
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+        // unk09F holds the Sca_info of the step: its high four bits are the direction
         turn = Goto01_ck(((SCHAR)G.pEm->unk09F & 0xF0) << 4, 0x10);
         G.pEm->Cdir_y += turn;
         if (!turn)
@@ -836,6 +854,8 @@ static VOID Em23_climb(VOID)
     case 2:
         if (G.pEm->Routine_3)
         {
+            // out of the water. At_size_move changes Em23_at itself, which every character with
+            // this id shares, and returns 1 once the radii are 800 and 400: that ends the step
             G.pEm->Routine_2 += At_size_move(800, 400, -10);
             G.pEm->Pos_y -= 50;
             if (G.pEm->Pos_y < (G.pEm->nFloor + 1) * -1800)
@@ -867,6 +887,7 @@ static VOID Em23_climb(VOID)
         }
         else
         {
+            // a step of 3000 passes both targets, so one call sets the radii to 2200 and 800
             At_size_move(2200, 800, 3000);
             G.pEm->nFloor--;
             G.pEm->Routine_1 = 4;
@@ -938,6 +959,7 @@ static VOID Em23_dm_flinch(VOID)
     switch (G.pEm->Routine_3)
     {
     case 0:
+        // the hit left DAMAGE_FLG_BUSY set; with REHIT too, weapons pass over it during the reaction
         G.pEm->Damage_flg |= DAMAGE_FLG_REHIT;
         G.pEm->Routine_3 = 1;
         G.pEm->Move_no = 10;
@@ -974,6 +996,7 @@ static VOID Em23_dm_blow(VOID)
     {
     case 0:
         Esp_call(0x2000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[15].Workm, 0);
+        // the player's heading relative to this one, for Add_speedXZ below
         G.pEm->Timer0 = (G.Player.Cdir_y - G.pEm->Cdir_y) & 0xFFF;
         G.pEm->Damage_flg |= DAMAGE_FLG_REHIT;
         G.pEm->Routine_3 = 1;
@@ -1006,7 +1029,7 @@ static VOID Em23_dm_blow(VOID)
 static VOID Em23_dm_water(VOID)
 {
     Esp_call(0x2000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[15].Workm, 0);
-    G.pEm->Timer0 = (G.Player.Cdir_y - G.pEm->Cdir_y) & 0xFFF;
+    G.pEm->Timer0 = (G.Player.Cdir_y - G.pEm->Cdir_y) & 0xFFF;    // replaced below
     G.pEm->Routine_0 = 1;
     G.pEm->Routine_1 = 8;
     G.pEm->Routine_2 = 0;
@@ -1046,12 +1069,13 @@ static VOID Em23_die00(VOID)
         }
         if (G.pEm->Move_cnt >= 21)
         {
+            // falls 80 a frame faster each frame until it reaches the floor
             Jump_move(G.pEm->Spd_x, 0, -80, G.pEm->Ground);
         }
         break;
     case 2:
         Esp_call(0x2000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[15].Workm, 0);
-        *(ULONG*)&G.pEm->Routine_0 = 7;
+        *(ULONG*)&G.pEm->Routine_0 = 7;    // Routine_0 7, the other three 0
         break;
     }
 }
@@ -1100,6 +1124,7 @@ static VOID Em23_Dead(VOID)
         // fall through
     case 1:
         pKage = &G.pEm->Kage;
+        // both buffers' quads take the blood colour; the top byte, the packet code, is kept
         KAGE_RGB(pKage->Prim[0]) = (KAGE_RGB(pKage->Prim[0]) & 0xFF000000) | KAGE_BLOOD_RGB;
         KAGE_RGB(pKage->Prim[1]) = (KAGE_RGB(pKage->Prim[1]) & 0xFF000000) | KAGE_BLOOD_RGB;
         pKage->Half_x += 8;
@@ -1146,6 +1171,7 @@ static VOID Em23_turn_motion_set(SHORT turn, UCHAR kind)
 {
     UCHAR motion;    // the motion of this kind for the side of the turn
 
+    // column 0 for a negative turn, 1 for none, 2 for a positive one
     motion = Em23_turn_motion[kind][turn == 0 ? 1 : (turn > 0 ? 2 : 0)];
     if (G.pEm->Move_no != motion)
     {

@@ -25,6 +25,8 @@ INT Root_ck(VECTOR* pDest, UCHAR Dest_area, UCHAR Mode)
     SHORT Z;                        // destination z
     VECTOR Unused;                  // unused
 
+    // bits 0-6 are reloaded with 7 when 0 and counted down; bit 7, which turns the search off,
+    // is not changed by this
     if ((G.pEm->Root_ck_cnt & 0x7F) == 0)
     {
         G.pEm->Root_ck_cnt |= 7;
@@ -85,12 +87,14 @@ INT Guide_check(SHORT X, SHORT Z)
     USHORT* pArea;                  // x0, z0, x1, z1 of one record
 
     No = BLOCK[0].Num;
+    // &BLOCK[No].X0 (halfword 2 of a record of 6); one past the last area to start with
     pArea = (USHORT*)G.pRoom->pBlock + No * 6 + 2;
     do
     {
         USHORT Size;                // width, then depth, of the area
         pArea -= 6;
         No--;
+        // one unsigned halfword comparison per axis tests low <= coordinate < high
         Size = pArea[2] - pArea[0];
         if ((USHORT)(X - pArea[0]) < Size)
         {
@@ -113,6 +117,9 @@ INT Nari_pos_ck(USHORT From, USHORT To, SHORT* pX, SHORT* pZ)
 
     pA = &BLOCK[From];
     pB = &BLOCK[To];
+    // a shared edge along x: From's low z meets To's high z, or its high z To's low z.
+    // bug: when the first test is true, Max is read below without having been set; if it
+    // happens to be 0, the other z edge is taken
     if (pA->Z0 == pB->Z1 || (Max = pA->Z1 - pB->Z0) == 0)
     {
         *pZ = pA->Z0;
@@ -120,6 +127,7 @@ INT Nari_pos_ck(USHORT From, USHORT To, SHORT* pX, SHORT* pZ)
         {
             *pZ = pA->Z1;
         }
+        // the overlap of the two x ranges, and its middle
         Min = pA->X0;
         if (pA->X0 < pB->X0)
         {
@@ -133,6 +141,7 @@ INT Nari_pos_ck(USHORT From, USHORT To, SHORT* pX, SHORT* pZ)
         *pX = (Min + Max) >> 1;
         return 0;
     }
+    // else an edge along z
     *pX = pA->X0;
     if (pA->X1 == pB->X0)
     {
@@ -161,6 +170,7 @@ INT Nari_pos_ck_em(USHORT From, USHORT To, SHORT* pX, SHORT* pZ)
 
     pA = &BLOCK[From];
     pB = &BLOCK[To];
+    // as in Nari_pos_ck, with the same read of an unset Max
     if (pA->Z0 == pB->Z1 || (Max = pA->Z1 - pB->Z0) == 0)
     {
         *pZ = pA->Z0;
@@ -252,10 +262,15 @@ VOID kara_rootck(UCHAR From, UCHAR To, SHORT X, SHORT Z)
     *pLl = 0;
     Root[0] = Area;
 
+    // the stacks hold the path from From to the area at depth Deep. Each pass goes back one
+    // area when this one has nothing left to try, or measures a route when To is next to it,
+    // or steps into another neighbour that is not on the path yet. Lengths are in units of 8:
+    // the differences are shifted down before squaring
     while (*Tnari_st != 0 || pTnari != Tnari_st)
     {
         if (*pTnari == 0)
         {
+            // dead end or all tried: back one area
             pTuuka--;
             pTnari--;
             pLl--;
@@ -265,6 +280,9 @@ VOID kara_rootck(UCHAR From, UCHAR To, SHORT X, SHORT Z)
         }
         else if (Target_bit & *pTnari)
         {
+            // route complete: the path so far, then to the waypoint into To, then to (X, Z).
+            // The waypoint goes in the next depth's slot, so Poxz_st[2] and [3] and Root[1]
+            // are the first step of this route at any depth
             *pTnari &= ~Target_bit;
             Nari_pos_ck_em(Area, To, &D0, &D1);
             pPoxz[2] = D0;
@@ -284,6 +302,8 @@ VOID kara_rootck(UCHAR From, UCHAR To, SHORT X, SHORT Z)
         }
         else
         {
+            // step into the lowest numbered neighbour left. Its own list leaves out the
+            // areas already on the path
             Len = Area;     // the area being left
             for (Area = 0; !((*pTnari >> Area) & 1); Area++)
             {

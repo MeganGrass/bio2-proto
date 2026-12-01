@@ -26,10 +26,10 @@
 #include "EM1A.H"
 #include "DEF\FLAG.H"
 
-static AT_SIZE Em1a_at = { 0, -1440, 0, 300, 1440, 300 };       // the hit size given to pAt_size
+static AT_SIZE Em1a_at = { 0, -1440, 0, 300, 1440, 300 };       // the hit size in use: radius 300, half height 1440
 static AT_SIZE Em1a_down_at = { 0, -180, 0, 300, 180, 300 };    // a low hit size; not used
 
-// the hit sizes; Em1a_Init gives pAt_size the first
+// the hit sizes; only the first is used, which Em1a_Init gives to pAt_size
 static AT_SIZE* Em1a_at_size_tbl[2] = { &Em1a_at, &Em1a_down_at };
 
 // routines by Routine_0
@@ -45,10 +45,11 @@ static CODE_PTR Em1a_routine_0[8] =
     &Em1a_Dead         // 7 //
 };
 
-// move types by Sc_id & 0xF
+// move types by the work's Type & 0xF; the index is not checked
 static CODE_PTR Em1a_move_tbl[3] = { &Em1a_Move_type00, &Em1a_Move_type01, &Em1a_Move_type01 };
 
-// Em1a_Move_type00 and Em1a_Move_type01: branch routines by Routine_1
+// Em1a_Move_type00 and Em1a_Move_type01: branch routines by Routine_1. The moves are 0 standing,
+// 1 and 2 stepping forward and backward, 3 stretching, 4 falling down, 5 lying and 6 getting up
 static CODE_PTR Em1a_br_tbl00[7] =
 {
     &Em1a_mv00_br,    // 0 //
@@ -72,7 +73,9 @@ static CODE_PTR Em1a_mv_tbl00[7] =
     &Em1a_mv04     // 6 //
 };
 
-// Em1a_Damage: damage routines by Routine_1 and Routine_2
+// Em1a_Damage: damage routines by Routine_1 and Routine_2. A weapon hit stores the weapon number
+// in Routine_1 and, from the aim and the heights, 0 (down), 1 (level) or 2 (up) in Routine_2; a
+// blast stores its Blast_rtn entry and 1. The table is not checked, and many entries are 0
 static CODE_PTR Em1a_dm_tbl[21][8] =
 {
     { 0, 0, 0, 0, 0, 0, 0, 0 },                      // 0 //
@@ -98,7 +101,7 @@ static CODE_PTR Em1a_dm_tbl[21][8] =
     { 0, 0, 0, 0, 0, 0, 0, 0 }                       // 20 //
 };
 
-// Em1a_dm00: damage subroutines by Routine_1
+// Em1a_dm00: damage subroutines by Routine_1; each takes 0, 1 or 2 from Down_life
 static CODE_PTR Em1a_dm_sub_tbl[21] =
 {
     &Em1a_dm_sub00,    // 0 //
@@ -124,7 +127,8 @@ static CODE_PTR Em1a_dm_sub_tbl[21] =
     &Em1a_dm_sub00     // 20 //
 };
 
-// Em1a_Die: death routines by Routine_1 and Routine_2
+// Em1a_Die: death routines by Routine_1 and Routine_2, as in Em1a_dm_tbl; only entry 1 of a row is
+// filled
 static CODE_PTR Em1a_die_tbl[22][8] =
 {
     { 0, 0, 0, 0, 0, 0, 0, 0 },              // 0 //
@@ -162,14 +166,15 @@ static VOID Em1a(VOID)
 
     if (!(G.Stop_flg & STOP_ENEMY_MOVE))
     {
-        if (!(G.pEm->Sc_id & 0x20))
+        if (!(G.pEm->Type & 0x20))
         {
             dx = G.Player.Pos_x - G.pEm->Pos_x;
             dz = G.Player.Pos_z - G.pEm->Pos_z;
-            SquareRoot0(dx * dx + dz * dz);
-            Fall_move(-10, 20);
+            SquareRoot0(dx * dx + dz * dz);    // the distance to the player; the result is not used
+            Fall_move(-10, 20);    // while falling, y moves by -10 + 20 * frames fallen
             Em1a_routine_0[G.pEm->Routine_0]();
             G.pEm->Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
+            // collisions with the player, the other enemies and the room
             Oba_set_ofs(G.pEm);
             Oba_ck_hit((ENEMY_WORK*)&G.Player, G.pEm);
             Oba_ck_em();
@@ -193,6 +198,7 @@ static VOID Em1a_Init(VOID)
     EM1A_FREE(G.pEm)->Mv02_cnt = (Rnd() & 0x1F) + 30;
     EM1A_FREE(G.pEm)->Down_life = (Rnd() & 3) + 1;
     parts = G.pEm->pSin_parts_ptr;
+    // neck turn: steps per frame (Add_dir) and largest angles (L_rot), 4096 = one turn
     parts[9].Free.Neck.Add_dir_y = 96;
     parts[9].Free.Neck.Add_dir_z = 48;
     parts[9].Free.Neck.L_rot_y = 912;
@@ -206,7 +212,7 @@ static VOID Em1a_Move(VOID)
 {
     G.pEm->Be_flg &= 0x1FFFFFFF;
     G.pEm->Be_flg |= 0x40000000;
-    Em1a_move_tbl[G.pEm->Sc_id & 0xF]();
+    Em1a_move_tbl[G.pEm->Type & 0xF]();
 }
 
 static VOID Em1a_Move_type00(VOID)
@@ -223,12 +229,12 @@ static VOID Em1a_Move_type01(VOID)
 
 static VOID Em1a_mv00_br(VOID)
 {
-    if ((G.pEm->Sc_id & 0x1F) == 1)
+    if ((G.pEm->Type & 0x1F) == 1)
     {
         G.pEm->Routine_1 = 1;
         G.pEm->Routine_2 = 0;
     }
-    if ((G.pEm->Sc_id & 0x1F) == 2)
+    if ((G.pEm->Type & 0x1F) == 2)
     {
         G.pEm->Routine_1 = 2;
         G.pEm->Routine_2 = 0;
@@ -268,6 +274,8 @@ static VOID Em1a_mv01(VOID)
         G.pEm->Spd_x = 800;
         // fall through
     case 1:
+        // forward; the frame that ends a step already moves at the next step's speed, in the
+        // old direction
         if (G.pEm->Timer0-- == 0)
         {
             G.pEm->Routine_2 = 2;
@@ -280,6 +288,7 @@ static VOID Em1a_mv01(VOID)
         Add_speedXZ(0);
         break;
     case 2:
+        // backward: 0x800 is half a turn off the heading
         if (G.pEm->Timer0-- == 0)
         {
             G.pEm->Routine_2 = 3;
@@ -292,6 +301,7 @@ static VOID Em1a_mv01(VOID)
         Add_speedXZ(0x800);
         break;
     case 3:
+        // forward again
         if (G.pEm->Timer0-- == 0)
         {
             G.pEm->Routine_1 = (Rnd() & 1) + 2;
@@ -318,6 +328,7 @@ static VOID Em1a_mv02(VOID)
         G.pEm->Move_cnt = 0;
         // fall through
     case 1:
+        // a new round: unk09E and unk09F count the backward and the forward step
         G.pEm->unk09E = G.pEm->unk09F = (Rnd() & 3) + 1;
         G.pEm->Spd_x = (Rnd() & 0x7F) + 50;
         G.pEm->Routine_2 = 2;
@@ -376,28 +387,32 @@ static VOID Em1a_mv03(VOID)
         G.pEm->Move_no = Rnd() & 1;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
-        G.pEm->unk09E = 5;
-        G.pEm->Timer0 = G.pEm->Pos_y;
+        G.pEm->unk09E = 5;              // signed y offset of the shake
+        G.pEm->Timer0 = G.pEm->Pos_y;   // the y position the shake is around
+        // Be_flg 0x400 draws a part scaled by Size (4096 = 1.0). Per part, unk76 is the y growth
+        // per frame; in part 2, unk82 counts the swelling frames and Spd_x, with the same start,
+        // times the shrinking
         parts = G.pEm->pSin_parts_ptr;
         parts[2].Be_flg |= 0x400;
-        parts[2].Scale_x = 0x1000;
-        parts[2].Scale_y = 0x1000;
-        parts[2].Scale_z = 0x1000;
+        parts[2].Size_x = 0x1000;
+        parts[2].Size_y = 0x1000;
+        parts[2].Size_z = 0x1000;
         parts[2].unk82 = parts[2].Spd_x = (Rnd() & 0xFF) + 100;
         parts[2].unk76 = (Rnd() & 7) + 5;
         parts3 = G.pEm->pSin_parts_ptr;
         parts3[3].Be_flg |= 0x400;
-        parts3[3].Scale_x = 0x1000;
-        parts3[3].Scale_y = 0x1000;
-        parts3[3].Scale_z = 0x1000;
+        parts3[3].Size_x = 0x1000;
+        parts3[3].Size_y = 0x1000;
+        parts3[3].Size_z = 0x1000;
         parts3[3].unk76 = Rnd() & 7;
         // fall through
     case 1:
+        // swell; the shake offset changes sign every frame
         G.pEm->Pos_y = G.pEm->Timer0 + (SCHAR)G.pEm->unk09E;
         *(SCHAR*)&G.pEm->unk09E *= -1;
-        G.pEm->pSin_parts_ptr[3].Scale_y += G.pEm->pSin_parts_ptr[3].unk76;
+        G.pEm->pSin_parts_ptr[3].Size_y += G.pEm->pSin_parts_ptr[3].unk76;
         swell = G.pEm->pSin_parts_ptr;
-        swell[2].Scale_y += swell[2].unk76;
+        swell[2].Size_y += swell[2].unk76;
         if (swell[2].unk82-- == 0)
         {
             G.pEm->Routine_2 = 2;
@@ -405,9 +420,10 @@ static VOID Em1a_mv03(VOID)
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
         break;
     case 2:
-        G.pEm->pSin_parts_ptr[3].Scale_y -= G.pEm->pSin_parts_ptr[3].unk76 * 2;
+        // shrink twice as fast; Spd_x falls by 2 a frame, so this takes about half as long
+        G.pEm->pSin_parts_ptr[3].Size_y -= G.pEm->pSin_parts_ptr[3].unk76 * 2;
         shrink = G.pEm->pSin_parts_ptr;
-        shrink[2].Scale_y -= shrink[2].unk76 * 2;
+        shrink[2].Size_y -= shrink[2].unk76 * 2;
         if (shrink[2].Spd_x < 0)
         {
             G.pEm->Routine_2 = 3;
@@ -438,7 +454,7 @@ static VOID Em1a_mv04(VOID)
         G.pEm->Move_no = 3;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
-        G.pEm->unk09E = 1;
+        G.pEm->unk09E = 1;    // play the motion backwards (getting up)
         if (G.pEm->Routine_1 == 4)
         {
             G.pEm->unk09E = 0;
@@ -446,6 +462,7 @@ static VOID Em1a_mv04(VOID)
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY;
         // fall through
     case 1:
+        // Joint_move returns 1 when the motion has finished, which goes to the next step
         G.pEm->Routine_2 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, (SCHAR)G.pEm->unk09E, 0x200);
         break;
     case 2:
@@ -518,14 +535,14 @@ static VOID Em1a_dm00(VOID)
     {
     case 0:
         G.pEm->Routine_3 = 1;
-        G.pEm->unk09F = G.pEm->Damage_flg >> 7;
+        G.pEm->unk09F = G.pEm->Damage_flg >> 7;    // DAMAGE_FLG_BEHIND; this routine does not read it
         G.pEm->Move_no = 2;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 3;
         G.pEm->Spd_x = 200;
-        G.pEm->unk09E = 12;
+        G.pEm->unk09E = 12;    // not read by this routine
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY;
-        G.pEm->Timer0 = 0;
+        G.pEm->Timer0 = 0;     // distance slid so far
         Esp_call(0x2000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[1].Workm, &Em10_dm_blood_ofs);
         Em1a_dm_sub_tbl[G.pEm->Routine_1]();
         // fall through
@@ -559,6 +576,7 @@ static VOID Em1a_dm00(VOID)
         Add_speedXZ(0);
         break;
     case 4:
+        // one word for Routine_0 to Routine_3: Routine_0 1, Routine_1 2
         *(ULONG*)&G.pEm->Routine_0 = 0x201;
         G.pEm->Damage_flg &= ~DAMAGE_FLG_BUSY;
         break;
@@ -606,6 +624,8 @@ static VOID Em1a_die01(VOID)
         parts = G.pEm->pSin_parts_ptr;
         Esp_call(0x2000, G.pEm->Cdir_y, &parts[1].Workm, &Em10_dm_blood_ofs);
         G.pEm->Spd_x = 300;
+        // blow part 1 apart (Be_flg 0x8, with 0x40 to keep its world matrix, JOINT.H) and set up
+        // the work of Parts_bomb: speed along y (up is negative), gravity, blast frame
         parts[1].Be_flg |= 0x4A;
         parts[1].Poly_rgb = 0x8F;
         parts[1].Free.Bomb.unk00 = 0;

@@ -28,8 +28,8 @@ struct tagIN_DOOR_WORK
     UCHAR Door_type;    // door kind
 };
 
-// script area record; the handler's data follows the width and depth, or the four corners of a
-// four-point region
+// script area record ("AOT"), which lies in the script; the handler's data follows the width and
+// depth, or the four corners of a four-point region
 struct tagSCE_AOT
 {
     UCHAR Id;       // index into Sce_at_jump_tbl; 0 = nothing
@@ -41,7 +41,8 @@ struct tagSCE_AOT
     USHORT W;       // width
     USHORT D;       // depth
     USHORT Side;    // first data halfword of handlers 12 and 13
-    UCHAR No;       // their byte for G.pEm->unk09E
+    UCHAR No;       // their byte for G.pEm->unk09E; the stairs routines take bits 0-2 as the
+                    // count of floors
 };
 
 // the start of a four-point area record
@@ -70,7 +71,7 @@ struct tagFLOOR_AREA
     SHORT Z;            // low corner, z
     SHORT W;            // width
     SHORT D;            // depth
-    UCHAR Val;          // value of the floor area
+    UCHAR Type;         // value of the floor area
     UCHAR unk09[3];     // unknown
 };
 
@@ -93,38 +94,47 @@ USHORT Hit_ck_box(VECTOR* pPos, HIT_BOX* pBox);
 /*
     tests the work pEm, made G.pEm, against the script areas of its floor (or of
     any floor) whose type has one of the attribute bits and whose SCE_MANUAL bit
-    equals auto_flg, and runs the handlers with pCAot at the area. The SCE_UNDER
-    and SCE_FRONT bits select the work's position and a point ahead of it for
-    the test; the front point is not tried after an under hit. An under hit puts
-    the area number in U_atari, a front hit in F_atari, and a
-    handled hit also in At_sce_no. With auto_flg set, passes over areas of Id 0
-    and returns after the first hit with the handler's result; else returns 0
+    equals auto_flg, and runs the handlers with pCAot at the area. auto_flg is 0
+    for the checks made every frame and SCE_MANUAL for the check the player asks
+    for with a button. The SCE_UNDER and SCE_FRONT bits select the work's
+    position and a point 620 ahead of it for the test; the front point is not
+    tried after an under hit. An under hit puts the area number in U_atari, a
+    front hit in F_atari, and a handled hit also in At_sce_no. With auto_flg set,
+    passes over areas of Id 0 and returns after the first hit with the handler's
+    result; else handles every hit and returns 0
  */
 ULONG Sce_at_check(ENEMY_WORK* pEm, ULONG attribute, ULONG auto_flg);
 
 /*
-    handler 0: restores the two area numbers saved before the test
+    handler 0, for an area with no event: restores U_atari and F_atari to what
+    they were before the area was tested. The per-frame check calls it, so such a
+    hit leaves only At_sce_no; the check with auto_flg set passes over the area
+    without calling it
  */
 ULONG Nothing(VOID* pData);
 
 /*
-    handler 1: shows a message
+    handler 1: shows a message of the room's; data = { message number,
+    bits 16-31 of the G.Stop_flg bits set while it is active }, as halfwords
  */
 ULONG Sce_Message(USHORT* pData);
 
 /*
-    handler 2: keeps the data pointer for the door, sets Game.Doordemo_flg and
-    stops the game work
+    handler 2: a door. Keeps the data pointer (an IN_DOOR_WORK) in
+    G.pSce_aot_on, starts the leaving of the room view (Game.Doordemo_flg) and
+    stops the game work by setting G.Stop_flg bits 24-31
  */
 ULONG Sce_Door(VOID* pData);
 
 /*
-    handler 3: starts an event script
+    handler 3: starts an event script with Event_exec; data = halfword task
+    number at [0], event number in byte [3]
  */
 ULONG Sce_Event(UCHAR* pData);
 
 /*
-    handler 4: sets or clears a flag bit; data = { flag array, bit, on/off }
+    handler 4: sets or clears a flag bit; data = { flag array, bit, on/off }, as
+    halfwords
  */
 ULONG Sce_Flg_chg(USHORT* pData);
 
@@ -140,39 +150,48 @@ ULONG Sce_Normal(VOID* pData);
 ULONG Sce_Map_screen(UCHAR* pData);
 
 /*
-    handler 7: stairs; sets the height of G.pEm from its distance along the area;
-    data = { side, step width, step height }
+    handler 7: steps walked on without a stairs routine. Puts G.pEm, and its
+    Ground, at the height of the step it is on: (distance / step width + 1) *
+    step height, the distance measured into a rectangular area from the edge that
+    side names (0 low x, 1 high z, 2 high x, 3 low z). Other sides are not
+    checked for. Any offset of an attached area is not applied.
+    data = { side, step width, step height }, as halfwords; the height is
+    negative for steps that rise
  */
 ULONG Sce_Step_height(SHORT* pData);
 
 /*
-    handler 8: sets G.pEm's Water, the water surface height
+    handler 8: sets G.pEm's Water, the water surface height, to the data halfword
  */
 ULONG Sce_Water(USHORT* pData);
 
 /*
     handler 9: when no item is being picked up, starts picking up the area's item
+    (its id is data byte [0])
  */
 ULONG Sce_Item(UCHAR* pData);
 
 /*
     handler 10: unless DAMAGE_FLG_BUSY is set, damages G.pEm. While Life is not
-    negative it starts the hit routine and pushes the work away from the middle
-    of the area; else it starts routine 3. Returns 1; data = { hit routine,
-    unused byte, damage }
+    negative it starts the hit routine (routine 2) and moves the work 200 away
+    from the middle of the area, taken as a rectangle; else it starts death
+    (routine 3) if that is not running. Returns 1; data = { hit routine, unused
+    byte, halfword damage }
  */
 ULONG Sce_Damage(UCHAR* pData);
 
 /*
-    handler 11: adds the three data halfwords, read unsigned, to G.pEm's
-    position
+    handler 11: adds the three data halfwords to G.pEm's position. They are read
+    unsigned, so each adds 0 to 0xFFFF
  */
 ULONG Sce_Move(USHORT* pData);
 
 /*
-    handler 12: sets Routine_1 11 and gives unk09E the area's byte. Routine_2 is
-    1 when G.pEm is in the lower half of the area along x and Side is 0, or in
-    the upper half and Side is 1, else 2. Sets STAT_PL_BUSY and returns 1
+    handler 12: stairs that run along x, in a rectangular area. Puts G.pEm in
+    Routine_1 11, with Routine_2 1 to go up or 2 to go down, and gives unk09E
+    the area's byte. It goes up when it is in the half that Side names (0 the
+    low x half, 1 the high one) and down otherwise. Sets STAT_PL_BUSY and
+    returns 1
  */
 ULONG Sce_Stairs_x(VOID* pData);
 
@@ -192,14 +211,17 @@ INT Sce_at_nop0(VOID);
 VOID Sce_at_nop1(VOID);
 
 /*
-    checks the script areas for one frame: the player, the enemies and the room
-    object models
+    the areas' per-frame check (not the SCE_MANUAL ones): the player, the live
+    enemies and the room object models, whether those are live or not
  */
 VOID Sce_at(VOID);
 
 /*
-    returns the value of the floor area that holds the point; no return value is set
-    when none does
+    returns the Type of the first floor area of the room that holds the point.
+    Snd_se_walk takes it for the footstep sound: bit 7 starts an effect at the
+    foot, and bits 0-6 are added to the sound number. The first record is tested
+    even in an empty list, and no return value is set when no area holds the
+    point
 
     declared without a parameter list outside SCE_AT.C: SND and the zombie's
     overlay source pass whole words

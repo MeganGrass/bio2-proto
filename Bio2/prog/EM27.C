@@ -27,7 +27,8 @@
 #include "EM27.H"
 #include "DEF\FLAG.H"
 
-// hit sizes of the character
+// hit sizes of the character, {offset x, y, z, radius, half height, radius}. y points down and the
+// offset equals the half height, so each cylinder stands on the work's position
 static AT_SIZE Em27_at[4] =
 {
     { 0, -1080, 0, 1100, 1080, 1100 },    // 0 //
@@ -49,7 +50,8 @@ static AT_SIZE* Em27_at_size_tbl[8] =
     &Em27_at[3]     // 7 //
 };
 
-// offsets given to Esp_call; the damage and death routines take [Routine_2 & 1][0], the others [1][0]
+// offsets given to Esp_call; the damage and death routines take [Routine_2 & 1][0], the others [1][0].
+// [0][1] and [1][1] are not used
 static VECTOR Em27_esp_ofs[2][2] =
 {
     { { 200, 1000, 0, 0 }, { -200, 900, 0, 0 } },    // 0 //
@@ -141,7 +143,8 @@ static UCHAR Em27_mv06_hit_frame[6] =
 // Em27_mv08: motion frames of its grab test
 static UCHAR Em27_mv08_hit_frame[3] = { 8, 9, 10 };
 
-// Em27_mv0d_br: motion frames of its two tests; the attack test starts at entry 1
+// Em27_mv0d_br: motion frames of its two tests. The attack test takes entries 1 and 2, the test for
+// leaving the crawl all three
 static UCHAR Em27_mv0d_br_frame[3] = { 24, 49, 0 };
 
 // Em27_mv0e: motion frames of the hit test of part 6
@@ -193,7 +196,7 @@ static UCHAR Em27_unused_dm_flg[22] =
     0     // 21 //
 };
 
-// Em27_Damage: damage routines by Routine_1
+// Em27_Damage: damage routines by Routine_1 (the weapon of the hit; Blast_ck stores Blast_rtn)
 static CODE_PTR Em27_dm_tbl[22] =
 {
     &Em27_dm00,    // 0 //
@@ -266,7 +269,7 @@ static CODE_PTR Pldie_Em27_tbl[2] = { &Em27_pldie00, &Em27_pldie00 };
 
 static VOID Em27(VOID)
 {
-    if (!(G.Stop_flg & STOP_ENEMY_MOVE) && !(G.pEm->Sc_id & 0x20))
+    if (!(G.Stop_flg & STOP_ENEMY_MOVE) && !(G.pEm->Type & 0x20))
     {
         Em27_routine_0[G.pEm->Routine_0]();
         Oba_set_ofs(G.pEm);
@@ -274,8 +277,9 @@ static VOID Em27(VOID)
         Oba_ck_em();
         EM27_FREE(G.pEm)->Sca_hit = Sca_ck_hit((VECTOR*)&G.pEm->Pos_x, G.pEm->pAt_size->W, 4);
     }
-    if (!(G.pEm->Sc_id & 0x40))
+    if (!(G.pEm->Type & 0x40))
     {
+        // y points down, so Pos_y - Ground is minus the height: the higher the work, the smaller the size
         EM27_FREE(G.pEm)->Work0 = G.pEm->pAt_size->W + 100 + ((G.pEm->Pos_y - G.pEm->Ground) >> 3);
         if (EM27_FREE(G.pEm)->Work0 < 0)
         {
@@ -291,8 +295,9 @@ static VOID Em27_Init(VOID)
 {
     PARTS_W* parts;    // the character's body parts
 
+    // the four routine numbers as one word, Routine_0 in the low byte: 1 is move 0, 0x101 move 1
     *(ULONG*)&G.pEm->Routine_0 = 1;
-    if (G.pEm->Sc_id & 1)
+    if (G.pEm->Type & 1)
     {
         *(ULONG*)&G.pEm->Routine_0 = 0x101;
     }
@@ -316,17 +321,18 @@ static VOID Em27_Init(VOID)
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
     G.pEm->Life = Em_life_tbl[G.pEm->Id - 0x10][Rnd() & 0xF];
     G.pEm->Be_flg &= 0x1FFFFFFF;
-    G.pEm->Be_flg |= 0x800;
+    G.pEm->Be_flg |= 0x800;     // draw the model scaled by Size
     G.pEm->Size = 0x1B33;
-    if (G.pEm->Sc_id & 0x40)
+    if (G.pEm->Type & 0x40)
     {
-        G.pEm->Size = ((G.pEm->Sc_id & 0xF) + 10) * 0x1000 / 10;
+        G.pEm->Size = ((G.pEm->Type & 0xF) + 10) * 0x1000 / 10;
     }
     G.pEm->pAt_size = Em27_at_size_tbl[EM27_FREE(G.pEm)->At_no];
     Kage_work_set(0, 0, G.pEm->pAt_size->W + 100, G.pEm->pAt_size->W + 200, &G.pEm->Kage, 0x808080);
+    // part 18 hangs on part 1, at a fixed offset and unrotated
     parts = G.pEm->pSin_parts_ptr;
     parts[18].pSuper = &parts[1].Workm;
-    parts[18].pOya = &parts[1];
+    parts[18].pOya_parts = &parts[1];
     parts[18].M.t[0] = 102;
     parts[18].M.t[1] = -810;
     parts[18].M.t[2] = 0;
@@ -339,6 +345,7 @@ static VOID Em27_Init(VOID)
 static VOID Em27_Move(VOID)
 {
     EM27_FREE(G.pEm)->Work0 = Sight_ck_pl();
+    // a result is 0 or 1; 2 means the sight check has not finished its cycle
     if (!((USHORT)EM27_FREE(G.pEm)->Work0 >> 1))
     {
         EM27_FREE(G.pEm)->Sight_flg &= ~EM27_SIGHT_SEE_PL;
@@ -348,6 +355,7 @@ static VOID Em27_Move(VOID)
                                             + (G.Player.Pos_z - G.pEm->Pos_z) * (G.Player.Pos_z - G.pEm->Pos_z));
     Em27_br_tbl[G.pEm->Routine_1]();
     Em27_mv_tbl[G.pEm->Routine_1]();
+    // Be_flg bits 29-31 are the weapon aims (down, level, up) that can hit the work
     G.pEm->Be_flg &= 0x1FFFFFFF;
     G.pEm->Be_flg |= 0x40000000;
     Em_atk_flg_set29(4000);
@@ -517,6 +525,8 @@ static VOID Em27_mv02(VOID)
 
 static VOID Em27_mv03_br(VOID)
 {
+    // bit 31 of Goto00_len_ck: the player is within the distance and within the angle of the heading
+    // (4096 = one turn)
     if (!G.Player.Damage_flg && (Goto00_len_ck(3000, 0x180, (VECTOR*)&G.Player.Pos_x) & 0x80000000)
         && EM27_FREE(G.pEm)->Atck_wait == 0)
     {
@@ -573,9 +583,11 @@ static VOID Em27_mv03(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
     }
-    G.pEm->unk09E = (Rnd() & 0x1F) + 6;
+    G.pEm->unk09E = (Rnd() & 0x1F) + 6;    // this frame's turn
     Goto00((VECTOR*)&G.Player.Pos_x, (SCHAR)G.pEm->unk09E);
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+    // the work moves around a held foot, which changes part way through each motion. A sound plays at
+    // motion frame 1 and at the change
     if (G.pEm->Routine_3 == 0)
     {
         if (G.pEm->Move_cnt >= 24)
@@ -627,6 +639,8 @@ static VOID Em27_mv04_br(VOID)
     {
         if (EM27_FREE(G.pEm)->At_no)
         {
+            // the high four bits of Sca_info, shifted up by 4, are the direction toward the entry
+            // found. The leap starts when it is from -0x200 to 0x1FF off the heading
             if (Sca_ck_type((VECTOR*)&G.pEm->Pos_x, G.pEm->pAt_size->W + 100, G.pEm->nFloor, 0x10)
                 && ((((G.pEm->Sca_info & 0xF0) << 4) - G.pEm->Cdir_y + 0x200) & 0xFFF) < 0x400)
             {
@@ -711,7 +725,7 @@ static VOID Em27_mv05(VOID)
         G.pEm->Routine_2 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
         Em27_Foot_set(0, 0);
         parts = G.pEm->pSin_parts_ptr;
-        ofs = *(VECTOR*)GsIDMATRIX.t;
+        ofs = *(VECTOR*)GsIDMATRIX.t;   // the identity matrix's translation: a zero vector
         ofs.vx = 100;
         if (G.pEm->Move_cnt == 11)
         {
@@ -732,6 +746,7 @@ static VOID Em27_mv05(VOID)
                 G.Player.Life -= 6;
                 EM27_FREE(G.pEm)->Atck_wait = 45;
                 Snd_se_enem(6);
+                // damage routine 2 or 3: knocked back, or forward when he faces the way the character does
                 G.Player.Routine_0 = 2;
                 G.Player.Routine_1 = Cdir_ck((ENEMY_WORK*)&G.Player) + 2;
                 G.Player.Routine_2 = 0;
@@ -813,6 +828,7 @@ static VOID Em27_mv06(VOID)
                 G.Player.Life -= 12;
                 EM27_FREE(G.pEm)->Atck_wait = 45;
                 Snd_se_enem(5);
+                // damage routine 4 or 5: thrown back, or pushed forward when he faces the way the character does
                 G.Player.Routine_0 = 2;
                 G.Player.Routine_1 = Cdir_ck((ENEMY_WORK*)&G.Player) + 4;
                 G.Player.Routine_2 = 0;
@@ -872,6 +888,7 @@ static VOID Em27_mv07(VOID)
         G.pEm->Timer0 = 0;
         // fall through
     case 1:
+        // on the ground until motion frame 10
         if (G.pEm->Routine_3)
         {
             G.pEm->Cdir_y += Goto01_ck(((SCHAR)G.pEm->unk09F & 0xF0) << 4, 0x20);
@@ -897,6 +914,7 @@ static VOID Em27_mv07(VOID)
         Add_speedXZ(0);
         break;
     case 2:
+        // in the air: a further hit
         if (G.pEm->Damage_flg & DAMAGE_FLG_REHIT)
         {
             if ((G.pEm->Damage_flg & DAMAGE_FLG_HEAVY) && !G.pEm->Routine_3)
@@ -918,6 +936,8 @@ static VOID Em27_mv07(VOID)
         {
             EM27_FREE(G.pEm)->Work0 = 720;
         }
+        // each frame the work rises by Work0 - 60 * Timer0, so the path is a parabola; Jump_move
+        // returns non-zero once it is back below Ground
         if (Jump_move(G.pEm->Spd_x, EM27_FREE(G.pEm)->Work0, -60, G.pEm->Ground))
         {
             G.pEm->Routine_2 = 3;
@@ -996,6 +1016,7 @@ static VOID Em27_mv08(VOID)
             Esp_call(0x2000, G.pEm->Cdir_y, &parts->Workm, &esp_ofs);
         }
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+        // the same arc as in move 7: Spd_x and Timer0 are not reset
         EM27_FREE(G.pEm)->Work0 = EM27_FREE(G.pEm)->At_no * 30 + 600;
         if (G.pEm->Routine_3 == 3)
         {
@@ -1080,7 +1101,7 @@ static VOID Em27_mv09(VOID)
         // fall through
     case 1:
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
-        if (G.pEm->Move_cnt == 16)
+        if (G.pEm->Move_cnt == 16)  // take off; further hits are answered from here on
         {
             G.pEm->Routine_2 = 2;
             G.pEm->Spd_x = 0;
@@ -1092,7 +1113,7 @@ static VOID Em27_mv09(VOID)
     case 2:
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
         Jump_move(G.pEm->Spd_x, 400, -20, G.pEm->Ground);
-        if (G.pEm->Pos_y < G.pEm->Ground - 2700)
+        if (G.pEm->Pos_y < G.pEm->Ground - 2700)    // stop 2700 up; Jump_flg stays set
         {
             G.pEm->Pos_y = G.pEm->Ground - 2700;
             G.pEm->Routine_2 = 3;
@@ -1145,10 +1166,11 @@ static VOID Em27_mv0a(VOID)
         break;
     case 2:
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
-        if (G.pEm->Move_cnt == 24)
+        if (G.pEm->Move_cnt == 24)  // hold frame 23 until the landing
         {
             G.pEm->Move_cnt = 23;
         }
+        // no upward speed: a fall that gains 80 a frame
         if (Jump_move(G.pEm->Spd_x, 0, -80, G.pEm->Ground))
         {
             G.pEm->Routine_2 = 3;
@@ -1193,6 +1215,7 @@ static VOID Em27_mv0b(VOID)
         G.pEm->Hokan_flg = 7;
         G.pEm->Timer0 = 120;
     }
+    // Work1 is the turn made; it stays 1 outside the turning frames, and 0 means the player is faced
     EM27_FREE(G.pEm)->Work1 = 1;
     EM27_FREE(G.pEm)->Work0 = G.pEm->Move_cnt;
     if (IN_RANGE((USHORT)EM27_FREE(G.pEm)->Work0, 1, 7)
@@ -1222,6 +1245,8 @@ static VOID Em27_mv0c_br(VOID)
 
 static VOID Em27_mv0c(VOID)
 {
+    // steps 0-1: motion 15 into the crawl. Em27_mv0d_br enters at 2 (steps 2-4: the rest of motion 15) or
+    // at 5 (steps 5-7: motion 25); steps 4 and 7 start move 11
     switch (G.pEm->Routine_2)
     {
     case 0:
@@ -1288,6 +1313,7 @@ static VOID Em27_mv0d_br(VOID)
     i = 2;
     lost = 0;
     j = 3;
+    // as EM27_AIR_HIT_BR, but a heavy hit also ends this routine
     if (G.pEm->Damage_flg & DAMAGE_FLG_REHIT)
     {
         if (G.pEm->Damage_flg & DAMAGE_FLG_HEAVY)
@@ -1303,6 +1329,7 @@ static VOID Em27_mv0d_br(VOID)
         esp_ofs = Em27_esp_ofs[1][0];
         Esp_call(0x2000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr->Workm, &esp_ofs);
     }
+    // the attack test: frames 49 and 0 (entries 1 and 2)
     while (i--)
     {
         if (G.pEm->Move_cnt == Em27_mv0d_br_frame[i + 1])
@@ -1327,6 +1354,7 @@ static VOID Em27_mv0d_br(VOID)
     }
     if (lost && EM27_FREE(G.pEm)->Pl_dist > 4000 && !(EM27_FREE(G.pEm)->Sight_flg & EM27_SIGHT_SEE_PL))
     {
+        // back into move 12, at the step that matches the part of the crawl cycle reached
         G.pEm->Routine_1 = 12;
         G.pEm->Routine_2 = 2;
         if (IN_RANGE(G.pEm->Move_cnt, 1, 25))
@@ -1359,6 +1387,7 @@ static VOID Em27_mv0d(VOID)
         Goto00((VECTOR*)&G.Player.Pos_x, (SCHAR)G.pEm->unk09E);
     }
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+    // the crawl: the work is moved around the held foot, which changes at frame 25
     if (G.pEm->Move_cnt >= 25)
     {
         Em27_Foot_set2(0, 0);
@@ -1513,6 +1542,8 @@ static VOID Em27_mv0f(VOID)
         // fall through
     case 1:
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+        // two chances to catch him: at frame 4 when he does not face about the way the character does,
+        // at frame 15 when he does
         if (G.pEm->Move_cnt == 4 && !Cdir_ck((ENEMY_WORK*)&G.Player))
         {
             ofs = *(VECTOR*)GsIDMATRIX.t;
@@ -1536,11 +1567,12 @@ static VOID Em27_mv0f(VOID)
         }
         if (G.pEm->Move_cnt == 15)
         {
-            G.pEm->Routine_2 = 7;
+            G.pEm->Routine_2 = 7;   // no catch
             G.pEm->Move_cnt = 35;
         }
         break;
     case 2:
+        // the catch. Both works get Be_flg bit 12, so that they do not push each other (Oba_ck_hit)
         G.pEm->Routine_2 = 3;
         Snd_se_enem(10);
         G.Player.pEnemy_ptr = G.pEm;
@@ -1588,6 +1620,7 @@ static VOID Em27_mv0f(VOID)
         G.pEm->Move_no = 3;
         break;
     case 7:
+        // after no catch: the motion backward
         if (Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 1, 0x200))
         {
             G.pEm->Damage_flg = 0;
@@ -1608,6 +1641,7 @@ static VOID Em27_mv0f(VOID)
 
 static VOID Em27_Damage(VOID)
 {
+    // the fall of a character hit off the ground. Jump_move counts Timer0, which Em27_dm02 reads
     if (EM27_FREE(G.pEm)->Jump_flg)
     {
         if (Jump_move(0, 0, -50, G.pEm->Ground))
@@ -1628,6 +1662,8 @@ static VOID Em27_dm00(VOID)
     switch (G.pEm->Routine_3)
     {
     case 0:
+        // REHIT on top of BUSY, which a weapon or blast hit has set: with both, weapons and blasts pass
+        // over the character. The damage and death routines all set REHIT here
         G.pEm->Damage_flg |= DAMAGE_FLG_REHIT;
         G.pEm->Routine_3 = 1;
         G.pEm->Move_no = 7;
@@ -1721,6 +1757,8 @@ static VOID Em27_dm02(VOID)
         // fall through
     case 1:
         G.pEm->Routine_3 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+        // slide backward (0x800 = half a turn). This replaces the random Spd_x set above. From behind,
+        // the second step cancels the first, apart from rounding
         G.pEm->Spd_x = 80 - G.pEm->Timer0 * 4;
         Add_speedXZ(0x800);
         if (G.pEm->Damage_flg & DAMAGE_FLG_BEHIND)
@@ -1903,13 +1941,14 @@ static VOID Em27_Dead(VOID)
     switch (G.pEm->Routine_3)
     {
     case 0:
-        G.pEm->unk09E = 90;
+        G.pEm->unk09E = 90;     // counts the frames of the growing pool
         G.pEm->Routine_3 = 1;
         G.pEm->Be_flg |= 2;
         G.pEm->Be_flg |= 0x40;
         // fall through
     case 1:
         pEm = G.pEm;
+        // the colour of each shadow quad, keeping the code byte above it
         KAGE_RGB(pEm->Kage.Prim[0]) = (KAGE_RGB(pEm->Kage.Prim[0]) & 0xFF000000) | KAGE_BLOOD_RGB;
         KAGE_RGB(pEm->Kage.Prim[1]) = (KAGE_RGB(pEm->Kage.Prim[1]) & 0xFF000000) | KAGE_BLOOD_RGB;
         pEm->Kage.Half_x += 8;
@@ -1931,6 +1970,8 @@ static VOID Em27_Foot_set(ULONG Mode, ULONG Foot_no)
     PARTS_W* parts;    // the character's body parts, then the last part of the foot
     MATRIX mat;        // matrix of the foot in the current pose
 
+    // compose the foot's matrix down its chain from the new pose. Its Workm still holds where it was
+    // drawn last, so moving the work back by the difference keeps the foot where it was
     parts = G.pEm->pSin_parts_ptr;
     CompM((MATRIX*)G.pEm->M, &parts->M, &mat);
     parts += Foot_no * 3 + 14;
@@ -1989,6 +2030,7 @@ static VOID Em27_pldm00(VOID)
         }
         break;
     case 2:
+        // until motion frame 37 the player is placed by the motion's null point
         if (G.Player.Move_cnt < 37)
         {
             Null_pos_set((ENEMY_WORK*)&G.Player, (UCHAR*)G.Player.pSub1_kan_t_ptr, G.Player.pSub1_seq_t_ptr);

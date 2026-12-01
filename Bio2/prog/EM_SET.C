@@ -15,7 +15,9 @@
 #include "JOINT.H"
 #include "MAIN.H"
 
-// records of the list Em_stbl_st9; these tables are unused
+// the room placement records, the stage lists (Em_stbl_stN) and Room_Enemy_tbl below are
+// unused. A stage list is indexed by the room number's low byte. First, the records of the
+// list Em_stbl_st9
 // room 0x903 enemy placement table
 ROOM_ENEMY_TBL Room_903[5] =
 {

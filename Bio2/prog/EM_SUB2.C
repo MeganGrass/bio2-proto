@@ -70,6 +70,7 @@ INT Line_ck_pos(VECTOR* pPos)
     Vec.vx = pPos->vx - G.pEm->Pos_x;
     Vec.vy = pPos->vy - G.pEm->Pos_y;
     Vec.vz = pPos->vz - G.pEm->Pos_z;
+    // mask 0xF00, value 0x300: entries of kind 3
     Hit = 0;
     i = 3;
     do
@@ -123,9 +124,11 @@ INT Line_ck_ahead(VECTOR* pPos)
 
 UCHAR Sight_ck_pl(VOID)
 {
+    // counts 0-3: test collision area 0-3, collecting a 1 (not seen) in bit 5
     if ((G.pEm->Sight_ck_cnt & 0x1F) < 4)
     {
         G.pEm->Sight_ck_cnt |= Sight_ck_dir(0x5E8, (VECTOR*)&G.Player.Pos_x) << 5;
+        // the last area: give the result of the cycle and clear bit 5
         if ((G.pEm->Sight_ck_cnt & 0x1F) == 3)
         {
             if (!(G.pEm->Sight_ck_cnt & 0x20))
@@ -148,6 +151,7 @@ UCHAR Sight_ck_pl(VOID)
             G.pEm->Sight_ck_cnt++;
         }
     }
+    // counts 4-15 only count; the cycle then restarts
     else
     {
         if ((++G.pEm->Sight_ck_cnt & 0x1F) >= 0x10)
@@ -165,6 +169,9 @@ VOID Fall_move(SHORT Speed, SHORT Accel)
 
     if (!(G.Status_flg & STAT_ON_OBJ))
     {
+        // the negative radius shrinks every entry by the work's radius, so the work must be
+        // wholly over the entry found. On an axis where the entry is narrower than twice the
+        // radius, the unsigned range test wraps and accepts nearly any position
         Floor_flg = Sca_get_floor_type((VECTOR*)&G.pEm->Pos_x, -G.pEm->pAt_size->W, G.pEm->nFloor);
         if (Floor_flg & 2)
         {
@@ -201,6 +208,8 @@ INT Sca_get_side_dir(VECTOR* pPos, SVECTOR* pOfs, SCA_DATA* pSca)
     ULONG Mask;                     // sign bit
     INT Dir;                        // the direction
 
+    // for each axis, bit 31 of Side: the position is below the high edge; bit 30: below the
+    // low edge. So Side >> 30 is 3 below the range, 2 inside it and 0 above it
     Mask = 0x80000000;
     z = pOfs->vz + pPos->vz;
     Side_z = (z - (pSca->Z + pSca->D)) & Mask;
@@ -246,6 +255,8 @@ INT L_box_ckXZM(MATRIX* pMat, VECTOR* pOfs, SHORT Len, VECTOR* pPos)
     m.t[1] = pOfs->vy;
     m.t[2] = pOfs->vz;
     CompM(pMat, &m, &Mat);
+    // Mat.t is where pMat takes the point pOfs. One unsigned comparison per axis tests that
+    // the distance from the low edge, in 16 bits, is 0 to 2 * Len
     x = pPos->vx - (Mat.t[0] - Len);
     if (x <= Len * 2)
     {
@@ -310,6 +321,7 @@ INT Jump_move(SHORT Speed, SHORT Up, INT Accel, INT Ground)
     ApplyMatrixSV(&Mat, &Sv, &Sv);
     G.pEm->Pos_x += Sv.vx;
     G.pEm->Pos_z += Sv.vz;
+    // the rise of this call; y points down, so it is subtracted
     Up += Accel * (USHORT)G.pEm->Timer0;
     G.pEm->Pos_y -= Up;
     if ((SHORT)Ground < G.pEm->Pos_y)
@@ -332,8 +344,10 @@ SHORT Floor_high_ck(VECTOR* pPos, SHORT R, UCHAR* pFlg)
     i = pPos->vy / -1800;
     do
     {
+        // the whole Type of the first entry found; its low bits are the step flags
         Floor_flg = Sca_get_floor_type(pPos, (SHORT)R, i);
         *pFlg = 0;
+        // no entry here, or one whose Type is 0
         if (!Floor_flg)
         {
             if (Sca_ck_floor(i))
@@ -464,6 +478,7 @@ SHORT Sca_get_ground(VECTOR* pPos, SHORT R, INT Floor, INT Flags)
     ULONG Level;                    // floor number << 12
     INT n;                          // object models left
 
+    // the floor number is kept in bits 12 and up, where an entry's Type has it
     Level = Floor;
     Level <<= 12;
     ppTop = &G.pRoom->pSca->pArea[Sca_get_area(pPos, &Ofs, G.pRoom->pSca->Cx, G.pRoom->pSca->Cz)];
@@ -473,18 +488,20 @@ SHORT Sca_get_ground(VECTOR* pPos, SHORT R, INT Floor, INT Flags)
         Level -= 0x1000;
         if (!(Flags & 0x10000))
         {
+            // the top of an object is two half heights above its position
             for (n = G.pRoom->nOmodel; n != 0; n--)
             {
                 pOm = &Ob_model[n - 1];
                 if (pPos != OM_POS(pOm)
                     && Omd_in_check(pPos, pOm, (SHORT)(R / 2), Level >> 12))
                 {
-                    return (USHORT)pOm->M.t[1] - pOm->pAt_size->H * 2;
+                    return (USHORT)pOm->M.t[1] - pOm->pAt_size->At_h * 2;
                 }
             }
         }
         for (pSca = *ppTop; pSca < *ppEnd; pSca++)
         {
+            // mask 0xF002: this floor, with the drop step flag clear
             if (Level == (*(SHORT*)&pSca->Type & 0xF002)
                 && (*(SHORT*)&pSca->Shape & Flags)
                 && (ULONG)(pPos->vx - (pSca->X + R)) < pSca->W - R * 2

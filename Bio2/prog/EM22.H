@@ -19,7 +19,7 @@
 
 /*
     per-frame routine of the character with id 0x22: runs the Routine_0 routine
-    unless STOP_ENEMY_MOVE or Sc_id bit 5 is set
+    unless STOP_ENEMY_MOVE or Type bit 5 is set
  */
 static VOID Em22(VOID);
 
@@ -264,7 +264,8 @@ static VOID Em22_sce03(VOID);
 static VOID Em22_Dead(VOID);
 
 /*
-    player damage routine: runs the routine of G.Player.Routine_1
+    player damage routine of the character, entered in G.pPldamage_Em: runs the
+    routine of G.Player.Routine_1
  */
 static VOID Pldamege_Em22(VOID);
 
@@ -279,7 +280,8 @@ static VOID Em22_pldm00(VOID);
 static VOID Em22_pldm01(VOID);
 
 /*
-    player death routine: runs the routine of G.Player.Routine_1
+    player death routine of the character, entered in G.pPldie_Em: runs the
+    routine of G.Player.Routine_1
  */
 static VOID Pldie_Em22(VOID);
 

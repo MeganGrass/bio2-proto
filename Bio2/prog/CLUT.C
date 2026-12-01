@@ -30,6 +30,8 @@ VOID Clut_move(CLUT_MOVE* pm, SHORT x, SHORT y)
         carry = 1;
     }
 
+    // Clut is laid out like a GPU CLUT id: x in bits 0-5, y in bits 6-14. A GPU id counts x in
+    // units of 16 pixels; here the field is added as plain pixels
     p->sx = (pm->Clut & 0x3F) + sx;
     p->sy = ((pm->Clut & 0x7FC0) >> 6) + carry;
     p->w = pm->W;
@@ -67,23 +69,27 @@ VOID Clut_load(CLUT_SRC* s, SHORT x, SHORT y)
         rect.h = 2;
     }
 
+    // Adr is a word pointer: entry Y starts Y * Num * 8 words into the data. So the entries are
+    // two lines of Num * 8 colours apart, even when only one line is loaded
     LoadImage(&rect, s->Adr + (s->Y << 3) * s->Num);
     DrawSync(0);
 }
 
 VOID Tim_pixel_load(ULONG* tim, RECT* rect)
 {
+    // a TIM is an ID word, a flag word (bit 3: it has a CLUT block), the CLUT block if any and
+    // the pixel block. A block is its length in bytes, two words of VRAM position and size, and data
     tim++;
 
     if (*tim & 8)
     {
         tim++;
-        tim += *tim / 4 + 3;
-        tim += 3;
+        tim += *tim / 4 + 3;    // past the CLUT block and the pixel block's 3-word header
+        tim += 3;               // three words more, past the first 12 bytes of pixels
     }
     else
     {
-        tim += 4;
+        tim += 4;               // past the flag word and the pixel block's header
     }
 
     LoadImage(rect, tim);

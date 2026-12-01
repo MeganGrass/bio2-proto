@@ -10,9 +10,8 @@
 
 /*
     Writes Bio2\def\SERIAL.H, defining Serial_no with the current build's date/time in place of the prototype's value
-    ("CAPCOM-Nov  6 1996-13:09:19-CAPCOM", the bytes in PSX.EXE), as the same tool of bio2-ds does for the retail
-    value. Runs once at the start of every "make" build, before any file is compiled. Exits nonzero, which stops the
-    build, if the file cannot be written.
+    ("CAPCOM-Nov  6 1996-13:09:19-CAPCOM"), which the file keeps as a comment. Runs once in every "make" build, before
+    any file is compiled. Exits nonzero, which stops the build, if the file cannot be written.
 
     Known, deliberate exception to byte-identical matching: the date/time in this string differs from the prototype's
     on every build, since it is meant to carry the actual build time. Nothing else may differ.
@@ -35,6 +34,10 @@ int main(void)
     time_t now = time(NULL);
     struct tm* t = localtime(&now);
 
+    /*
+        The local time as "Mmm dd yyyy-hh:mm:ss", the day padded with a blank: 20 characters, as in the prototype's
+        value, so the string with its two "CAPCOM" ends and closing zero fills Serial_no[35] exactly
+    */
     char stamp[32];
     snprintf(stamp, sizeof stamp, "%s %2d %04d-%02d:%02d:%02d",
         MONTH[t->tm_mon], t->tm_mday, t->tm_year + 1900, t->tm_hour, t->tm_min, t->tm_sec);

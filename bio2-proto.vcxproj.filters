@@ -4,9 +4,6 @@
     <Filter Include="Bio2">
       <UniqueIdentifier>{968e0b95-0412-5e83-99d3-444674860991}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Bio2\config">
-      <UniqueIdentifier>{13c545af-8ba5-56de-b71a-73e70144a79f}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Bio2\def">
       <UniqueIdentifier>{dcb47d28-e7ff-5d98-b2a8-faf3adbb0d57}</UniqueIdentifier>
     </Filter>
@@ -273,9 +270,6 @@
     <ClCompile Include="Bio2\prog\VIEW.C">
       <Filter>Bio2\prog</Filter>
     </ClCompile>
-    <ClCompile Include="tools\bssfill.c">
-      <Filter>Tools\build</Filter>
-    </ClCompile>
     <ClCompile Include="tools\ccps.c">
       <Filter>Tools\build</Filter>
     </ClCompile>
@@ -305,6 +299,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Bio2\def\ATK_TBL.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
     <ClInclude Include="Bio2\def\CD_EMD.H">
       <Filter>Bio2\def</Filter>
     </ClInclude>
@@ -336,6 +333,24 @@
       <Filter>Bio2\def</Filter>
     </ClInclude>
     <ClInclude Include="Bio2\def\SERIAL.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\STG1_BS.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\STG2_BS.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\STG3_BS.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\STG4_BS.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\STG5_BS.H">
+      <Filter>Bio2\def</Filter>
+    </ClInclude>
+    <ClInclude Include="Bio2\def\STG6_BS.H">
       <Filter>Bio2\def</Filter>
     </ClInclude>
     <ClInclude Include="Bio2\def\TYPES.H">
@@ -584,12 +599,12 @@
     <ClInclude Include="tools\sdkroot.h">
       <Filter>Tools\lib</Filter>
     </ClInclude>
+    <ClInclude Include="tools\toolutil.h">
+      <Filter>Tools</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Text Include=".claude\CLAUDE.md" />
-    <Text Include="Bio2\config\bssfill.txt">
-      <Filter>Bio2\config</Filter>
-    </Text>
     <Text Include="Bio2\def\SBSS.S">
       <Filter>Bio2\def</Filter>
     </Text>

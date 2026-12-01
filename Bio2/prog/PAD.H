@@ -30,7 +30,9 @@ extern UCHAR Key_wait;          // key-repeat countdown
 
     sets SYS_PAD_REPEAT when a button of Main.Pad_rmask is newly pressed, and
     when the countdown Key_wait is found at 0; otherwise clears it. The
-    countdown runs only while a button of the mask is held
+    countdown runs only while a button of the mask is held. For a button held
+    down, the first repeat comes Pad_wait_time + 1 calls after the press and
+    later ones every Pad_repeat_time + 1 calls
  */
 VOID Pad_set(VOID);
 

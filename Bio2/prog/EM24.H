@@ -25,7 +25,7 @@ struct tagEM24_FREE_WORK
 // the position em24 places its effects at
 struct tagEM24_ESP_POS
 {
-    VECTOR Pos;             // position given to Esp_call
+    VECTOR Pos;             // offset given to Esp_call, applied through the matrix of part 0
     ULONG unk10;            // not used
 };
 
@@ -37,14 +37,15 @@ struct tagEM24_ESP_POS
 
 /*
     per-frame routine of the work with id 0x24: runs the Routine_0 routine.
-    While STOP_ENEMY_MOVE is set it does so only with Sc_id bit 5 set
+    While STOP_ENEMY_MOVE is set it does so only with Type bit 5 set
  */
 static VOID Em24(VOID);
 
 /*
-    sets up the work: DAMAGE_FLG_BUSY, speed 120, motion 0, the work words
-    cleared and part 0 hidden; the player's whole Neck_flg is set to
-    NECK_FLG_DISABLE. Starts the move routine whose number is Sc_id
+    sets up the work: DAMAGE_FLG_BUSY, speed 120, motion 0, the eight words of
+    Free cleared and part 0 hidden; the player's whole Neck_flg is set to
+    NECK_FLG_DISABLE. Starts Routine_0 1 with the move routine whose number is
+    the work's Type
  */
 static VOID Em24_Init(VOID);
 
@@ -61,14 +62,14 @@ static VOID Em24_Move(VOID);
 static VOID Em24_mv00(VOID);
 
 /*
-    on its first call spawns six effects (Em24_esp_set); after 11 calls
-    goes to the next step
+    on its first call spawns six effects, in two rows of three across z; after
+    11 calls goes to the next step
  */
 static VOID Em24_mv00_00(VOID);
 
 /*
-    on its first call spawns six effects; after 11 calls goes back to
-    step 0
+    as Em24_mv00_00, with 200 less in the y of both rows, other x positions and
+    magnification 0x3000 throughout; after 11 calls goes back to step 0
  */
 static VOID Em24_mv00_01(VOID);
 
@@ -78,8 +79,10 @@ static VOID Em24_mv00_01(VOID);
 static VOID Em24_mv01(VOID);
 
 /*
-    spawns effects on calls 0, 3, 6, 9 and 12, further along x each time and
-    spreading from z 0 toward -z; after 26 calls goes to the next step
+    sweeps effects across a 3 x 3 grid of y 1800, 2400, 3000 and z 0, -600,
+    -1200: on calls 0, 3, 6, 9 and 12 it fills the next diagonal, from the
+    corner at y 1800, z 0 to the one at y 3000, z -1200, each 200 further along
+    x. After 26 calls goes to the next step
  */
 static VOID Em24_mv01_00(VOID);
 
@@ -89,8 +92,8 @@ static VOID Em24_mv01_00(VOID);
 static VOID Em24_mv01_01(VOID);
 
 /*
-    as Em24_mv01_00, spreading from z -1200 toward 0; after 26 calls goes to
-    the next step
+    as Em24_mv01_00, sweeping from z -1200 toward 0, with one effect of call 9
+    at y 600, outside the grid; after 26 calls goes to the next step
  */
 static VOID Em24_mv01_02(VOID);
 
@@ -110,8 +113,8 @@ static VOID Em24_mv02(VOID);
 static VOID Em24_mv02_00(VOID);
 
 /*
-    spawns effects on calls 0, 3, 6, 9 and 12, further along x each time and
-    spreading from z 0 toward +z; after 26 calls goes to the next step
+    as Em24_mv01_00 over z 0 to +1200, sweeping from z 0, with one effect of
+    call 9 at y 600, outside the grid; after 26 calls goes to the next step
  */
 static VOID Em24_mv02_01(VOID);
 
@@ -121,8 +124,8 @@ static VOID Em24_mv02_01(VOID);
 static VOID Em24_mv02_02(VOID);
 
 /*
-    as Em24_mv02_01, spreading from z 1200 toward 0; after 26 calls goes back
-    to step 0
+    as Em24_mv02_01, sweeping from z 1200 toward 0, here with one effect of
+    call 3 at y 600, outside the grid; after 26 calls goes back to step 0
  */
 static VOID Em24_mv02_03(VOID);
 
@@ -132,9 +135,8 @@ static VOID Em24_mv02_03(VOID);
 static VOID Em24_mv03(VOID);
 
 /*
-    spawns effects on calls 0, 3, 6, 9 and 12, further along x each time, at
-    y 1600 to 400 and spreading from z 0 toward -z; after 21 calls goes to the
-    next step
+    as Em24_mv01_00 on a grid of y 1600, 1000, 400 and z 0, -600, -1200, from
+    the corner at y 1600, z 0; after 21 calls goes to the next step
  */
 static VOID Em24_mv03_00(VOID);
 
@@ -144,7 +146,7 @@ static VOID Em24_mv03_00(VOID);
 static VOID Em24_mv03_01(VOID);
 
 /*
-    as Em24_mv03_00, spreading from z -1200 toward 0; after 21 calls goes to
+    as Em24_mv03_00, sweeping from z -1200 toward 0; after 21 calls goes to
     the next step
  */
 static VOID Em24_mv03_02(VOID);
@@ -165,9 +167,8 @@ static VOID Em24_mv04(VOID);
 static VOID Em24_mv04_00(VOID);
 
 /*
-    spawns effects on calls 0, 3, 6, 9 and 12, further along x each time, at
-    y 1600 to 400 and spreading from z 0 toward +z; after 21 calls goes to the
-    next step
+    as Em24_mv03_00 over z 0 to +1200, sweeping from z 0; after 21 calls goes
+    to the next step
  */
 static VOID Em24_mv04_01(VOID);
 
@@ -177,7 +178,7 @@ static VOID Em24_mv04_01(VOID);
 static VOID Em24_mv04_02(VOID);
 
 /*
-    as Em24_mv04_01, spreading from z 1200 toward 0; after 21 calls goes back
+    as Em24_mv04_01, sweeping from z 1200 toward 0; after 21 calls goes back
     to step 0
  */
 static VOID Em24_mv04_03(VOID);
@@ -204,7 +205,7 @@ static VOID Em24_pldie00(VOID);
 static VOID Em24_motion_set(UCHAR No);
 
 /*
-    sets the position Em24_esp_set gives to the effect
+    sets the offset from part 0 at which Em24_esp_set places the next effect
  */
 static VOID Em24_esp_pos_set(SHORT x, SHORT y, SHORT z);
 
@@ -215,7 +216,7 @@ static VOID Em24_esp_pos_set(SHORT x, SHORT y, SHORT z);
 static VOID Em24_esp_pos_rnd(VOID);
 
 /*
-    spawns effect 0x0F of this Type and magnification at that position,
+    spawns effect 0x0F of this Type, magnification and heading at that offset,
     placed by the world matrix of part 0 of G.pEm
  */
 static VOID Em24_esp_set(USHORT Mag, SHORT Dir_y, UCHAR Type);

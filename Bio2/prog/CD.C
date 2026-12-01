@@ -47,8 +47,15 @@ CD_WORK Cd_rd_ctrl;         // data-read work
 XA_WORK XaCtrlWork;         // CD-XA playback state, driven by Xa_control
 CdlLOC Xa_loc_buf;          // XA start position given to CdlSetloc
 CdlLOC Cd_read_sec_pos;     // position of the sector being read
+UCHAR Cd_unk_ak[4];         // unknown; no code names it
+UCHAR Cd_unk_al[4];         // unknown; no code names it
+UCHAR Cd_unk_pz[0x10E4];    // unknown; no code names it
+UCHAR Cd_unk_aa7[4];        // unknown; no code names it
+UCHAR Cd_unk_al9[0x20];     // unknown; no code names it
+UCHAR Xa_unk_kz9[4];        // unknown; no code names it
+UCHAR Xa_unk_qz9[4];        // unknown; no code names it
 
-// file of the XA data; only [0] is read (Xa_play)
+// file of the XA data; only [0] is read (Xa_play). It is 0 here, which is STAGE1.BIN in floc[]
 USHORT Xa_file_no[8] =
 {
     0
@@ -58,7 +65,7 @@ static ULONG Xa_ctr;                // CdSync result, then volume ramp counter
 static UCHAR Xa_ready_result[8];    // CdlNop result of Xa_control_init
 static UCHAR Xa_loc_result[16];     // CdlGetlocP / CdlNop result of Xa_control_end, which also clears [8]
 static ULONG Xa_vol_ctr;            // volume ramp counter
-static ULONG Xa_nop_ctr;            // frames since the last CdlNop
+static ULONG Xa_nop_ctr;            // Xa_control_end calls counted towards its next CdlNop
 static UCHAR Cd_retry_ctr;          // attempts of Cd_command
 
 VOID Cd_init(VOID)
@@ -68,7 +75,7 @@ VOID Cd_init(VOID)
     Xa_status = 0;
     Cd_fail_status = 0;
     Cd_drive_sts_last = 0;
-    Cd_rd_ctrl.Type = 0;
+    Cd_rd_ctrl.Check_sum_flg = 0;
     XaCtrlWork.Vol = 0x80;
     XaCtrlWork.Xa_rtn_no = 0;
 }
@@ -91,13 +98,14 @@ INT Cd_sum_ck(VOID)
     UCHAR ck;                       // value from the table
     UCHAR* adr;                     // next byte sampled
 
-    if (!(Cd_rd_ctrl.Type & 1))
+    if (!(Cd_rd_ctrl.Check_sum_flg & 1))
     {
         adr = (UCHAR*)Cd_rd_ctrl.Read_adr;
         i = 0;
         sum = 0;
 
-        if (Cd_rd_ctrl.Type & 2)
+        // both branches sample the first byte of every 0x200
+        if (Cd_rd_ctrl.Check_sum_flg & 2)
         {
             size = pBs_size[G.SaveData.Room_no][G.SaveData.Cut_no];
 
@@ -111,13 +119,13 @@ INT Cd_sum_ck(VOID)
         }
         else
         {
-            for (; i < Cd_rd_ctrl.Size; i += 0x200)
+            for (; i < Cd_rd_ctrl.Fsize; i += 0x200)
             {
                 sum ^= *adr;
                 adr += 0x200;
             }
 
-            ck = floc[Cd_rd_ctrl.File_no].sum;
+            ck = floc[Cd_rd_ctrl.Fno].sum;
         }
 
         if (sum != ck)
@@ -129,7 +137,7 @@ INT Cd_sum_ck(VOID)
     return 1;
 
 err:
-    printf("Check Sum Error!! No-%d %x:%x\n", Cd_rd_ctrl.File_no, sum, ck);
+    printf("Check Sum Error!! No-%d %x:%x\n", Cd_rd_ctrl.Fno, sum, ck);
     Cd_fail_status = 0xFF;
     return 0;
 }
@@ -150,6 +158,7 @@ INT Xa_play(ULONG mode, ULONG no)
         pwd = G.pXa_sector;
     }
 
+    // step over the segments before "no" (the table's form is described at Xa_sector01, STAGE1.C)
     for (i = 0; i < no; i++)
     {
         if (*pwd & 0x8000)
@@ -166,6 +175,8 @@ INT Xa_play(ULONG mode, ULONG no)
     sector = Cd_file_sector(Xa_file_no[0], &i);
     Xa_bgn_sector = sector;
     Xa_finish_adr = sector;
+    // the segment's start and the halfword after it, bit 15 removed, count groups of 16 sectors from the
+    // start of the file; the channel number is added to both
     Xa_bgn_sector = (*pwd++ & 0x7FFF) * 16 + chan + sector;
     Xa_finish_adr = (*pwd & 0x7FFF) * 16 + chan + sector;
 
@@ -193,9 +204,10 @@ VOID Xa_seek(VOID)
 {
     UCHAR param[8];                 // CdlSetmode parameter
 
-    SsSetSerialAttr(0, 0, 1);
+    SsSetSerialAttr(0, 0, 1);   // mix the CD input into the output
+    // double speed, XA-ADPCM playback, only the sectors of the filter's file and channel
     param[0] = CdlModeSpeed | CdlModeRT | CdlModeSF;
-    Cd_command(CdlNop, 0, 0);
+    Cd_command(CdlNop, 0, 0);   // waits until the drive is not seeking and the shell-open bit is clear
 
 retry:
     if (XaCtrlWork.Retry_ctr++ >= 5)
@@ -216,22 +228,24 @@ retry:
 
 VOID Set_volume(UCHAR vol)
 {
+    // stereo sets val0 and val2 and clears val1 and val3; mono gives all four half the volume,
+    // which puts both CD channels on both sides
     if (XaCtrlWork.Stereo_flg == 1)
     {
-        XaCtrlWork.Vol_atv.val0 = vol;
-        XaCtrlWork.Vol_atv.val1 = 0;
-        XaCtrlWork.Vol_atv.val2 = vol;
-        XaCtrlWork.Vol_atv.val3 = 0;
+        XaCtrlWork.Cdvol.val0 = vol;
+        XaCtrlWork.Cdvol.val1 = 0;
+        XaCtrlWork.Cdvol.val2 = vol;
+        XaCtrlWork.Cdvol.val3 = 0;
     }
     else
     {
-        XaCtrlWork.Vol_atv.val0 = vol >> 1;
-        XaCtrlWork.Vol_atv.val1 = vol >> 1;
-        XaCtrlWork.Vol_atv.val2 = vol >> 1;
-        XaCtrlWork.Vol_atv.val3 = vol >> 1;
+        XaCtrlWork.Cdvol.val0 = vol >> 1;
+        XaCtrlWork.Cdvol.val1 = vol >> 1;
+        XaCtrlWork.Cdvol.val2 = vol >> 1;
+        XaCtrlWork.Cdvol.val3 = vol >> 1;
     }
 
-    CdMix(&XaCtrlWork.Vol_atv);
+    CdMix(&XaCtrlWork.Cdvol);
 }
 
 VOID Xa_control(VOID)
@@ -272,18 +286,19 @@ VOID Xa_control_init(VOID)
         goto error;
     }
 
-    Xa_status = 2;
+    Xa_status = 2;      // waiting for the drive
 
     if (CdControlB(CdlNop, 0, Xa_ready_result) == 0)
     {
         return;
     }
 
+    // the motor must be on with no seek error (bits 0x02 and 0x04 of the drive status)
     if ((Xa_ready_result[0] & 6) != CdlStatStandby || XaCtrlWork.Time_ctr++ > 180)
     {
 error:
         Xa_seek();
-        Xa_status = 10;
+        Xa_status = 10;     // seeking again
         return;
     }
 
@@ -297,6 +312,7 @@ error:
         return;
     }
 
+    // the ramp has no wait between its steps, here and in Xa_control_end
     for (Xa_ctr = 0; Xa_ctr < XaCtrlWork.Vol; Xa_ctr++)
     {
         Set_volume(Xa_ctr);
@@ -310,12 +326,14 @@ error:
 
 VOID Xa_control_end(VOID)
 {
-    Xa_status = 3;
+    Xa_status = 3;      // playing
 
     if ((XaCtrlWork.Time_ctr & 0x1FF) != 0x100)
     {
         if (CdControlB(CdlGetlocP, 0, Xa_loc_result) != 0)
         {
+            // bytes [5]-[7] of the result are the position on the disc (minute, second, sector); with [8]
+            // they are used as a CdlLOC, whose fourth byte is cleared
             Xa_loc_result[8] = 0;
             Xa_active_sec = CdPosToInt((CdlLOC*)&Xa_loc_result[5]);
 
@@ -327,7 +345,7 @@ VOID Xa_control_end(VOID)
                 }
 
                 Xa_seek();
-                Xa_status = 6;
+                Xa_status = 6;      // far past the end: seeking again
                 return;
             }
 
@@ -339,7 +357,7 @@ VOID Xa_control_end(VOID)
                 }
 
                 Set_volume(0);
-                Xa_status = 4;
+                Xa_status = 4;      // end of the segment
                 Cd_command(CdlPause, 0, 0);
                 XaCtrlWork.Xa_rtn_no = 0;
                 SsSetSerialAttr(0, 0, 0);
@@ -348,10 +366,11 @@ VOID Xa_control_end(VOID)
     }
     else
     {
+        // the drive must be reading (0x20), with the shell-open (0x10) and seek error (0x04) bits clear
         if (CdControlB(CdlNop, 0, Xa_loc_result) != 0
             && (Xa_loc_result[0] & 0x34) != 0x20)
         {
-            Xa_status = 8;
+            Xa_status = 8;      // bad drive status
 
             for (Xa_vol_ctr = XaCtrlWork.Vol; Xa_vol_ctr != 0; Xa_vol_ctr--)
             {
@@ -367,7 +386,7 @@ VOID Xa_control_end(VOID)
 
     if (++XaCtrlWork.Time_ctr > 2250)
     {
-        Xa_status = 5;
+        Xa_status = 5;      // time limit
 
         for (Xa_vol_ctr = XaCtrlWork.Vol; Xa_vol_ctr != 0; Xa_vol_ctr--)
         {
@@ -389,6 +408,7 @@ VOID Xa_control_end(VOID)
 
 INT Cd_command(UCHAR com, UCHAR* param, UCHAR* result)
 {
+    // busy wait while the drive is seeking (0x40) or the shell-open bit (0x10) is set, with no time limit
     do
     {
         while (CdSync(1, 0) == 0);
@@ -409,12 +429,12 @@ INT Cd_command(UCHAR com, UCHAR* param, UCHAR* result)
 
 ULONG Cd_read(ULONG file_no, ULONG* adr, ULONG mode, CHAR* mess)
 {
-    Cd_rd_ctrl.File_no = file_no;
+    Cd_rd_ctrl.Fno = file_no;
     XaCtrlWork.Xa_rtn_no = 0;
-    Cd_rd_ctrl.Rtn_no = 1;
+    Cd_rd_ctrl.Cd_rtn_no = 1;
     Cd_rd_ctrl.Read_adr = adr;
-    Cd_rd_ctrl.Size = floc[file_no].size;
-    Cd_rd_ctrl.Sector = (floc[file_no].sec_high << 16) + floc[file_no].sector;
+    Cd_rd_ctrl.Fsize = floc[file_no].size;
+    Cd_rd_ctrl.Fsector = (floc[file_no].sec_high << 16) + floc[file_no].sector;
 
     Cd_tail_save();
 
@@ -430,18 +450,18 @@ ULONG Cd_read(ULONG file_no, ULONG* adr, ULONG mode, CHAR* mess)
         {
             Task_sleep(1);
             Cd_read_main(0);
-        } while (Cd_rd_ctrl.Rtn_no != 0);
+        } while (Cd_rd_ctrl.Cd_rtn_no != 0);
     }
 
     Cd_tail_restore();
 
-    return Cd_rd_ctrl.Size;
+    return Cd_rd_ctrl.Fsize;
 }
 
 ULONG Cd_read_adr(ULONG* adr, ULONG mode)
 {
     XaCtrlWork.Xa_rtn_no = 0;
-    Cd_rd_ctrl.Rtn_no = 1;
+    Cd_rd_ctrl.Cd_rtn_no = 1;
     Cd_rd_ctrl.Read_adr = adr;
 
     Cd_tail_save();
@@ -458,24 +478,24 @@ ULONG Cd_read_adr(ULONG* adr, ULONG mode)
         {
             Task_sleep(1);
             Cd_read_main(0);
-        } while (Cd_rd_ctrl.Rtn_no != 0);
+        } while (Cd_rd_ctrl.Cd_rtn_no != 0);
     }
 
     Cd_tail_restore();
 
-    return Cd_rd_ctrl.Size;
+    return Cd_rd_ctrl.Fsize;
 }
 
 VOID Cd_read_bg(ULONG file_no, ULONG* adr, ULONG mode)
 {
     INT cut = G.SaveData.Cut_no;    // cut number
 
-    Cd_rd_ctrl.Rtn_no = 1;
+    Cd_rd_ctrl.Cd_rtn_no = 1;
     Cd_rd_ctrl.Read_adr = adr;
-    Cd_rd_ctrl.File_no = file_no;
+    Cd_rd_ctrl.Fno = file_no;
     XaCtrlWork.Xa_rtn_no = 0;
-    Cd_rd_ctrl.Size = pBs_size[G.SaveData.Room_no][cut];
-    Cd_rd_ctrl.Sector = (floc[file_no].sec_high << 16) + floc[file_no].sector + cut * 32;
+    Cd_rd_ctrl.Fsize = pBs_size[G.SaveData.Room_no][cut];
+    Cd_rd_ctrl.Fsector = (floc[file_no].sec_high << 16) + floc[file_no].sector + cut * 32;
 
     Cd_tail_save();
 
@@ -491,7 +511,7 @@ VOID Cd_read_bg(ULONG file_no, ULONG* adr, ULONG mode)
         {
             Task_sleep(1);
             Cd_read_main(0);
-        } while (Cd_rd_ctrl.Rtn_no != 0);
+        } while (Cd_rd_ctrl.Cd_rtn_no != 0);
     }
 
     Cd_tail_restore();
@@ -502,71 +522,72 @@ VOID Cd_read_main(ULONG loop)
     INT ret;                        // result of CdSync / CdReadSync
 
 step:
-    switch (Cd_rd_ctrl.Rtn_no)
+    switch (Cd_rd_ctrl.Cd_rtn_no)
     {
     case 0:
         return;
 
-    case 1:
+    case 1:     // set double speed
         {
             UCHAR param[8];     // CdlSetmode parameter
 
             param[0] = CdlModeSpeed;
             CdControl(CdlSetmode, param, 0);
-            Cd_rd_ctrl.Rtn_no++;
+            Cd_rd_ctrl.Cd_rtn_no++;
         }
         break;
 
-    case 2:
+    case 2:     // once that is done, send the start position
         ret = CdSync(1, 0);
 
         if (ret == CdlComplete)
         {
-            CdIntToPos(Cd_rd_ctrl.Sector, &Cd_read_sec_pos);
+            CdIntToPos(Cd_rd_ctrl.Fsector, &Cd_read_sec_pos);
             CdControl(CdlSetloc, (UCHAR*)&Cd_read_sec_pos, 0);
-            Cd_rd_ctrl.Rtn_no++;
+            Cd_rd_ctrl.Cd_rtn_no++;
         }
         else if (ret == CdlDiskError)
         {
-            Cd_rd_ctrl.Rtn_no = 1;
+            Cd_rd_ctrl.Cd_rtn_no = 1;
         }
         break;
 
-    case 3:
+    case 3:     // start reading
         ret = CdSync(1, 0);
 
         if (ret == CdlComplete)
         {
-            CdRead((Cd_rd_ctrl.Size + 0x7FF) >> 11, Cd_rd_ctrl.Read_adr, CdlModeSpeed);
-            Cd_rd_ctrl.Rtn_no++;
+            // whole 0x800-byte sectors, rounded up
+            CdRead((Cd_rd_ctrl.Fsize + 0x7FF) >> 11, Cd_rd_ctrl.Read_adr, CdlModeSpeed);
+            Cd_rd_ctrl.Cd_rtn_no++;
         }
         else if (ret == CdlDiskError)
         {
-            Cd_rd_ctrl.Rtn_no = 1;
+            Cd_rd_ctrl.Cd_rtn_no = 1;
         }
         break;
 
-    case 4:
-        ret = CdReadSync(1, 0);
+    case 4:     // wait for the data and check it
+        ret = CdReadSync(1, 0);     // sectors still to be read, or -1 on an error
 
         if (ret == 0)
         {
             if (Cd_sum_ck() != 0)
             {
-                Cd_rd_ctrl.Rtn_no = 0;
+                Cd_rd_ctrl.Cd_rtn_no = 0;
             }
             else
             {
-                Cd_rd_ctrl.Rtn_no = 1;
+                Cd_rd_ctrl.Cd_rtn_no = 1;
             }
         }
         else if (ret == -1)
         {
-            Cd_rd_ctrl.Rtn_no = 1;
+            Cd_rd_ctrl.Cd_rtn_no = 1;
         }
         break;
 
-    case 5:
+    case 5:     // does nothing; no code here sets this state
         break;
     }
 
@@ -578,16 +599,17 @@ step:
 
 VOID Cd_tail_save(VOID)
 {
-    if (Cd_rd_ctrl.Size & 0x7FF)
+    // CdRead stores whole sectors, so the last one would overwrite what follows the file's end in RAM
+    if (Cd_rd_ctrl.Fsize & 0x7FF)
     {
-        Cd_rd_ctrl.Tail_adr = (ULONG*)((Cd_rd_ctrl.Size & ~0x7FF) + (ULONG)Cd_rd_ctrl.Read_adr);
+        Cd_rd_ctrl.Tail_adr = (ULONG*)((Cd_rd_ctrl.Fsize & ~0x7FF) + (ULONG)Cd_rd_ctrl.Read_adr);
         memcpy16(Cd_rd_ctrl.Tail_buf, Cd_rd_ctrl.Tail_adr, 0x800);
     }
 }
 
 VOID Cd_tail_restore(VOID)
 {
-    ULONG rest = Cd_rd_ctrl.Size & 0x7FF;  // bytes the file uses of its last sector
+    ULONG rest = Cd_rd_ctrl.Fsize & 0x7FF;  // bytes the file uses of its last sector
 
     if (rest != 0)
     {

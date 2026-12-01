@@ -1,8 +1,9 @@
 # Resident Evil 2 Prototype (1996.11.06)
 # The custom PSY-Q libraries that makefile.link links. "make sdklib" (run by setup.bat) builds them in tools\custom-sdk
-# from the PSY-Q 3.5 installation of tools\sdkroot.ini: it copies the stock libraries, and tools\sdklibbuild.exe moves
-# their members with PSY-Q 3.5's PSYLIB. A reordered library holds the stock member entries in another order, each
-# unchanged (name, directory of names and object) but for the date of a moved one.
+# from the PSY-Q 3.5 installation of tools\sdkroot.ini: it copies the stock libraries, and tools\sdklibbuild.exe, which
+# reads this file, moves or removes their members with PSY-Q 3.5's PSYLIB and writes the "stub" objects. A custom
+# library holds the stock member entries, less a removed one, in another order, each unchanged (name, directory of
+# names and object) but for the date of a moved one.
 #
 # Why custom libraries: PSY-Q 3.5's PSYLINK 2.37 takes library modules by scanning the inclib list from the top, and
 # each library in MEMBER order, for the first module that defines a symbol still undefined; after each module it
@@ -11,12 +12,13 @@
 # the original's SDK order from plain inclib lines. The lists below give that order. How the original got it is
 # not known.
 #
-# Only the libraries that need it are built. makefile.link takes 2MBYTE.OBJ, LIBSN.LIB and LIBPRESS.LIB from the SDK
-# as they are: their stock order gives the original's link.
+# Only the libraries that need it are built. makefile.link takes LIBSN.LIB and LIBPRESS.LIB from the SDK as they are,
+# since their stock order gives the original's link, and the SDK's object 2MBYTE.OBJ.
 #
-# The "sdklib" recipe of the makefile must copy every library that a "move" or "remove" line names.
+# The "sdklib" recipe of the makefile must copy every library that a "move" or "remove" line names into
+# tools\custom-sdk (LIBSND.LIB as SNDWORK.LIB). The folder may hold no other .LIB when sdklibbuild runs.
 #
-# Lines (a name may have several "move" lines; they are read from top to bottom):
+# Lines ("#" starts a comment anywhere in a line; a library may have several "move" lines, read from top to bottom):
 #   stock NAME BYTES COUNT   the size and member count that PSY-Q 3.5's PSX\LIB\NAME must have (one line for every
 #                            library that a "move" or "remove" line names)
 #   move LIB MEMBER...       the library ends with the listed members, in the order listed over all its "move" lines.
@@ -37,8 +39,8 @@ stock  LIBAPI.LIB 13536 75
 stock  LIBC.LIB 12931 56
 
 # FGO_04 (RotMatrixX) is in the original's SDK text, at the head of the LIBGTE modules, but nothing in the main
-# executable calls it: only the stage overlays do, and they are still placeholders. An object with just the
-# reference makes the link take it.
+# executable calls it: only stage overlay code does. An object with no bytes that only refers to it makes the
+# link take the module, whatever the overlays hold.
 stub   GTEREFS.OBJ RotMatrixX
 
 move   LIBSPU.LIB S_GKS S_CRWA S_M_UTIL SPU S_M S_INI S_RMP S_DCB S_SNV S_M_INIT S_IT S_SAV
@@ -54,8 +56,9 @@ move   LIBETC.LIB PAD VMODE INTR INTR_DMA INTR_VB VSYNC
 move   LIBCD.LIB CDREAD SYS BIOS EVENT C_002 C_003 CDREAD2 C_005 C_008 C_011 C_010 CDROM C_009 C_004 C_007
 # LIBCD's ten members that the link does not take, in stock order, behind the ones it takes. MOVIE.C refers to
 # StCdIntrFlag, an uninitialised global of CDROM and of C_002 to C_015, and PSYLINK takes the first member in the
-# library's order that lists it. So no member that the link does not take may come before C_002. Where such members
-# lie is a choice of this build: nothing in the original shows it.
+# library's order that lists it. That has to be a member that the link takes anyway (here C_002), so those of the ten
+# that list it (C_006, C_012 to C_015) must not stay in front, where unmoved members lie. All ten are moved behind.
+# Where such members lie is a choice of this build: nothing in the original shows it.
 move   LIBCD.LIB TOC ISO9660 TYPE CDREADE CDPLAY C_006 C_012 C_013 C_014 C_015
 
 move   LIBGTE.LIB FGO_04 COR_06 FGO_05 FGO_06 CMB_02 FGO_00 RATAN CSTBL MSC01 MTX_08 MSC09 MTX_05 SMP_00

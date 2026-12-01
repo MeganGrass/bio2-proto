@@ -30,6 +30,9 @@
 #include "DEF\SCENARIO.H"
 #include "DEF\FILECODE.H"
 
+// The Rdt_tbl tables are indexed by room number. Many entries repeat ROOM1030_RDT, whatever the
+// room's number
+
 // stage 1: file number of each room
 USHORT Rdt_tbl1[40] =
 {
@@ -204,14 +207,19 @@ VOID Set_room(VOID)
 
     pG->Shitai_num = 0;
     pG->Status_flg &= 0xFFFF0000;
+    // the room file is read at the start of free work
     Word = (ULONG)pG->pFree_work_head;
     pG->pFree_work = (UCHAR*)Word;
     pG->pRoom = (ROOM_WORK*)Word;
+    // DbgMenu_wk.Mem[1] to [5] are the sizes the debug memory viewer shows; [2] is the room
+    // file's: its start here, then the length kept
     DbgMenu_wk.Mem[2] = (ULONG)Word;
     do
     {
+        // Ctpage 5 and Cclut 10, where the room's texture mapping starts
         *(USHORT*)&pG->Ctpage = 0x0A05;
     } while (0);
+    // bits 0-3 of the player's Id follow the saved choice
     pId = &G.Player.Id;
     if (((*pId) & 0xF) != G.SaveData.Change_player)
     {
@@ -220,9 +228,11 @@ VOID Set_room(VOID)
     }
     Snd_bgm_ck();
 
-    // bug: Cd_read's result is not kept; Set_room adds Size to pFree_work without having set it
+    // bug: Cd_read's result is not kept, and Size, never set, is added to pFree_work below.
+    // pFree_work is set again before Set_room uses it. Status_flg bit 31 is STAT_PLAYER
     Cd_read((G.Status_flg >> 31) + Rdt_tbl[G.SaveData.Stage_no][G.SaveData.Room_no], (ULONG*)G.pRoom, 1, "RDT");
 
+    // every word from pEdt0 up to the cut records is a file offset
     p = (ULONG*)&G.pRoom->pEdt0;
     do
     {
@@ -233,6 +243,8 @@ VOID Set_room(VOID)
         }
         p++;
     } while (p < (ULONG*)&G.pRoom->Cut[0]);
+    // so are each cut's sprite table and each object model's files; these are converted even
+    // when 0
     for (i = 0; i < G.pRoom->nCut; i++)
     {
         G.pRoom->pRcut[i].pSp = (ULONG*)((ULONG)G.pRoom->pRcut[i].pSp + (ULONG)G.pRoom);
@@ -251,10 +263,14 @@ VOID Set_room(VOID)
     Esp_init_R();
     Snd_sys_room_set();
     Snd_sys_enem_set();
+    // the sample data has gone to the sound memory: free work starts again where the first
+    // bank's began
     G.pFree_work = (UCHAR*)G.pRoom->pVb0;
     Sce_model_init();
     Shitai_tmd_load();
     Snd_bgm_set();
+    // [3]: free work taken by the priority sprites; [4] and [5], for enemy and object model
+    // work, start at 0 and the script handlers add to them
     DbgMenu_wk.Mem[3] = (ULONG)G.pFree_work;
     Psp_init0();
     DbgMenu_wk.Mem[4] = 0;
@@ -269,7 +285,8 @@ VOID Set_stage(VOID)
 {
     INT Size;                       // size of the loaded stage overlay
 
-    Size = Task_lexecute(2, G.SaveData.Stage_no + 1);
+    Size = Task_lexecute(2, G.SaveData.Stage_no + 1);    // task 0 is the title; Stage_no 0 is stage 1
+    // RDTFile is also the overlays' load address
     G.pFree_work_head = (UCHAR*)(Size + RDTFile);
     DbgMenu_wk.Mem[1] = Size;
 }
@@ -302,6 +319,7 @@ VOID Shitai_set(INT No)
     pBody->Old_z = pBody->Mat.t[2] = pSave->Z << 8;
     pBody->Rot.vy = pSave->Dir << 4;
     pBody->pSuper = &GsIDMATRIX;
+    // the model's first two object entries: they start 0xC into the file and are 0x1C long
     pBody->pTmd = (TMD_HEAD*)((UCHAR*)pShitai_tmd + 0xC);
     pBody->pTmd2 = (TMD_HEAD*)((UCHAR*)pShitai_tmd + 0x28);
     pBody->Poly_rgb = 0x808080;
@@ -330,6 +348,8 @@ VOID Shitai_trans(VOID)
     {
         RotMatrix(&pBody->Rot, &pBody->Mat);
         CompM(pBody->pSuper, &pBody->Mat, &pBody->Lmat);
+        // lighting: the lights of the cut at the body, their directions turned into the
+        // model's axes; then the model-to-screen transform
         Set_light((VECTOR*)pBody->Lmat.t);
         SetColorMatrix(&Shitai_color_mat);
         MulMatrix0(&Shitai_light_mat, &pBody->Lmat, &Mat);

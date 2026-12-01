@@ -54,13 +54,17 @@ VOID Mapping_tim(ULONG* addr)
 
     OpenTIM(addr);
     t = ReadTIM(&tim);
+    // the TIM's own VRAM position is replaced: texture pages are 64 pixels (16-bit) apart,
+    // pages 0-15 along y = 0 and 16-31 along y = 256
     t->prect->x = (G.Ctpage << 6) - ((G.Ctpage >= 16) ? 0x400 : 0);
     t->prect->y = (G.Ctpage >= 16) << 8;
     LoadImage(t->prect, t->paddr);
+    // move on past every page the image covers (width rounded up to whole pages)
     G.Ctpage += (t->prect->w + 0x3F) / 64;
     DrawSync(0);
     if (t->caddr)
     {
+        // CLUT rows start at VRAM line 480; the CLUT keeps its own x
         t->crect->y = G.Cclut + 0x1E0;
         LoadImage(t->crect, t->caddr);
         G.Cclut += t->crect->h;

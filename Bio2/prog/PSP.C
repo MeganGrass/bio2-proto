@@ -19,6 +19,7 @@ TSPRT* pPsp_prim[2];        // primitive tables, one per display buffer
 
 VOID Psp_init0(VOID)
 {
+    // for nSprite_max sprites: the works, then one primitive table for each display buffer
     pPsp_wk_ary = (PSP*)G.pFree_work;
     pPsp_prim[0] = (TSPRT*)(G.pFree_work + G.pRoom->nSprite_max * sizeof(PSP));
     pPsp_prim[1] = pPsp_prim[0] + G.pRoom->nSprite_max;
@@ -43,6 +44,11 @@ VOID Psp_set(VOID)
     USHORT w;                       // sprite width
     USHORT h;                       // sprite height
 
+    // the cut's sprite table:
+    //   a word: number of groups in the low half, of sprites in the high half; 0xFFFFFFFF = none
+    //   per group, 4 halfwords: its number of sprites, (not read), screen x, screen y
+    //   per sprite, in group order: bytes u, v, x, y; halfwords otz and size; then, when bits
+    //   12-15 of size are 0, halfwords w and h
     pGroup = (USHORT*)G.pRoom->pRcut[G.SaveData.Cut_no].pSp;
     if (*(ULONG*)pGroup == 0xFFFFFFFF)
     {
@@ -91,6 +97,8 @@ VOID Psp_set(VOID)
                 w = h = (Size >> 12) << 3;
                 pRec += 8;
             }
+            // this does not last: SetSprt in Psp_trans rewrites the code byte. Colour 0x80 shows
+            // the texture unchanged anyway
             SetShadeTex(&pPrim0->sprt, 1);
             SetShadeTex(&pPrim1->sprt, 1);
             j++;
@@ -112,7 +120,7 @@ VOID Psp_set(VOID)
             pPrim0->sprt.h = h;
             pPrim1->sprt.w = w;
             pPrim1->sprt.h = h;
-            pPrim1->sprt.clut = 0x7800;
+            pPrim1->sprt.clut = 0x7800;     // the CLUT at VRAM (0, 480)
             pPrim0->sprt.clut = 0x7800;
             pPsp++;
             pPrim0++;
@@ -139,8 +147,9 @@ VOID Psp_trans(VOID)
             pMode = &pPsp_prim[G.Cbuf_id][i].mode;
             pSprt = &pPsp_prim[G.Cbuf_id][i].sprt;
             SetSprt(pSprt);
+            // texture page 0x95: the 8-bit page at VRAM (320, 256); dithering on
             SetDrawMode(pMode, 1, 1, 0x95, 0);
-            MargePrim(pMode, pSprt);
+            MargePrim(pMode, pSprt);        // one packet of the two, adjacent in a TSPRT
             AddPrim(&G.Ot1[G.Cbuf_id][pPsp->otz], pMode);
         }
     }

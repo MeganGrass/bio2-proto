@@ -15,19 +15,30 @@
 #include "JOINT.H"
 #include "EM_SUB.H"
 
-// the player's work, G.Player. it has the layout of the start of ENEMY_WORK, up to Free[1]
+// The player's work, G.Player. It has the layout of the start of ENEMY_WORK, up to Free[1]
 // (PLAYER_WORK has its own members in those eight bytes), and functions shared with the enemies
-// take it cast to ENEMY_WORK*
+// take it cast to ENEMY_WORK*. Routine_0 to Routine_3 form the player's state machine and are
+// often written as one word or halfword
 struct tagPLAYER_WORK
 {
-    ULONG Be_flg;               // bit 0: slot in use
+    // bit 0: slot in use. 0x400: Player_move places no shadow. 0x4000: pl_mv05_w0 has put the
+    // weapon into the hand. Bits 29-31: the aim, for Weapon_at_ck (PL_STAT_AIM_*). For other
+    // bits that shared routines and enemies use, see ENEMY_WORK.Be_flg (EM_SUB.H)
+    ULONG Be_flg;
     UCHAR Routine_0;            // index into Pl_routine_0
-    UCHAR Routine_1;            // pad and move routine (Pl_mv_pad, Pl_mv) or damage routine (Pl_dm)
+    // by Routine_0: the pad and move routine (Pl_mv_pad, Pl_mv), the damage routine (Pl_dm), the
+    // script routine (Plc_rtn_tbl), the routine of the enemy's code or the state of Pl_dead
+    UCHAR Routine_1;
     UCHAR Routine_2;            // step of the routine
     UCHAR Routine_3;            // step inside Routine_2
-    UCHAR Id;                   // player id (Pld_no, Subpl tables)
-    UCHAR Sc_id;                // the weapon routines use it as the weapon number (pl_mv05_w_tbl, Plw_no)
-    UCHAR At_obj_no;            // object model touched; also cleared with At_sce_no as one halfword
+    // player id (Pld_no, Subpl tables). The title screen gives 0 for Leon and 4 for Elza. Most
+    // code that tells the two apart tests bit 2; Status_init tests Id < 4, and the memory card
+    // screen tests bit 0 or bits 0-1 of the saved copy (SAVE_DATA.Pl_id), clear for both
+    UCHAR Id;
+    UCHAR Type;                 // weapon number (pl_mv05_w_tbl, Plw_no); with 0 the keys cannot aim
+    // Ob_model[] number of the room object touched (Oma_ck_oba), 0xFF none; Sce_work_clr_at sets
+    // it and At_sce_no to 0xFF as one halfword
+    UCHAR At_obj_no;            // room object touched
     UCHAR At_sce_no;            // AOT the work was found in
     UCHAR Work_no;              // work number; script member 7 is the word that starts here
     UCHAR At_em_no;             // not accessed by name
@@ -76,8 +87,8 @@ struct tagPLAYER_WORK
     UCHAR Damage_flg;
     UCHAR Move_no;              // motion number
     UCHAR Move_cnt;             // motion frame counter
-    UCHAR unk096;               // cleared by Pl_sce06; no read found
-    UCHAR Model_type;           // second key of Emd_load
+    UCHAR unk096;               // only ever cleared (Pl_sce06 and some enemy routines)
+    UCHAR Model_type;           // an enemy's selects how Emd_load places its data; not for the player
     USHORT Status_flg;          // PL_STAT_* bits; bits 0-2: periodic damage (script member 0x11)
     SHORT Life;                 // health
     SHORT Timer0;               // timer of the running routine
@@ -100,7 +111,9 @@ struct tagPLAYER_WORK
     ULONG* pSub1_seq_t_ptr;     // its sequence data
     KAN_HEAD* pRoom_kan_t_ptr;  // room motion data
     ULONG* pRoom_seq_t_ptr;     // its sequence data
-    PARTS_W* pSin_parts_ptr;    // the body parts; 11 is the weapon hand
+    // the body parts: 4 and 7 the feet, 8 the neck, 11 the weapon hand, 17-20 the hair chain
+    // that Player_move swings when Id bit 2 is set
+    PARTS_W* pSin_parts_ptr;
     ULONG unk18C[7];            // unknown; Sce_em_wait_set copies the seven words
     ENEMY_WORK* pEnemy_ptr;     // linked work: target, look-at of the neck or holder of the player
     ENEMY_WORK* pAt_hit_em;     // enemy that last pushed this work (AT_HIT_FLG_EM)
@@ -132,8 +145,8 @@ struct tagPLAYER_WORK
 #define PL_STATE_RUN        0x0201      // Pl_move, running (pl_mv02)
 #define PL_STATE_WEAPON     0x0701      // Pl_move, in the weapon routine (pl_mv05)
 
-// G.Player.Status_flg bits. Weapon_at_ck ORs the whole halfword into bits 16-31 of the player's
-// Be_flg, which puts the aim bits at Be_flg bits 29-31
+// G.Player.Status_flg bits. Weapon_at_ck clears bits 29-31 of the player's Be_flg and ORs the
+// whole halfword into bits 16-31, which puts the aim bits at Be_flg bits 29-31
 #define PL_STAT_POISON      (1 << 1)    // poisoned: periodic damage; some healing items clear it
 #define PL_STAT_AIM_DOWN    (1 << 13)   // aiming down
 #define PL_STAT_AIM_LEVEL   (1 << 14)   // aiming level
@@ -168,7 +181,7 @@ struct tagPL_MOVE_PRIM
 
 // globals
 extern AT_SIZE Pl_at_size_data;         // the player's hit size record
-extern AT_SIZE* Pl_at_size;             // the player's hit size
+extern AT_SIZE* Pl_at_size;             // pointer to it, given to the player's work
 extern UCHAR Subpl_walk[][2];           // per player Id, walking: {speed, turn rate}
 extern UCHAR Subpl_back[][2];           // walking backward: {speed, turn rate}
 extern UCHAR Subpl_dir[][2];            // turning: {speed, turn rate}
@@ -180,13 +193,13 @@ extern USHORT Pld_no[];                 // player file number by Id
 extern VOID (*Pl_routine_0[])(VOID);    // player routines, by Routine_0
 extern VOID (*Pl_mv_pad[])(VOID);       // pad routines, by Routine_1
 extern VOID (*Pl_mv[])(VOID);           // move routines, by Routine_1
-extern VOID (*pl_mv05_w_tbl[])(VOID);   // weapon routines, by Sc_id
+extern VOID (*pl_mv05_w_tbl[])(VOID);   // weapon routines, by Type
 extern ULONG Pl_unused_data1[];         // unused
-extern UCHAR Pl_weapon_data[][5];       // by Sc_id - 1: turn rate raising, turn rate holding,
+extern UCHAR Pl_weapon_data[][5];       // by Type - 1: turn rate raising, turn rate holding,
                                         // frame after which firing can be left, and the foot held
                                         // still with player Id bit 2 clear and set
 extern VOID (*pl_mv05_w1_tbl[])(VOID);  // weapon steps 0-2, by Routine_2; 3-5 are Pl_fire_rtn[0] to [2]
-extern VOID (*Pl_fire_rtn[])(VOID);     // fire routines by Sc_id; [0] to [2] are weapon steps 3 to 5
+extern VOID (*Pl_fire_rtn[])(VOID);     // fire routines by Type; [0] to [2] are weapon steps 3 to 5
 extern VOID (*pl_mv05_w2_tbl[])(VOID);  // weapon steps of pl_mv05_w2, by Routine_2
 extern VOID (*pl_mv05_w0_tbl[])(VOID);  // weapon steps of pl_mv05_w0, by Routine_2
 extern ULONG Pl_unused_data2[];         // unused
@@ -196,56 +209,63 @@ extern AT_POS Pl_atari_ofs_adj;         // the player's turned hit offset
 // prototypes
 
 /*
-    reads the player's file, sets up its textures, model and parts and the
-    weapon hand, loads the sounds and gives the player work its start values.
-    Also seeds G.Random with 0x1C3
+    brings the player into the game: reads the player file of G.Player.Id, sets
+    up its textures, model and parts, keeps part 11's model from that file in
+    the gpPl_*_ptr pointers, gives the starting weapon, loads the core and
+    weapon sound banks and sets the start values (Life 100, no status bits,
+    Routine_0 0 so that Pl_init runs next). Also seeds G.Random with 0x1C3
  */
 VOID Player_set(VOID);
 
 /*
     sets the player's textures, model and parts again from the file already in
     memory; clears Routine_0 to Routine_3 and sets the model colour, the
-    gpPl_*_ptr pointers and the VRAM copies again
+    gpPl_*_ptr pointers and the VRAM copies again. Nothing calls it. The first
+    setting up puts the part work over the file's TIM data, which this reads
+    again
  */
 VOID Pl_model_reset(VOID);
 
 /*
-    player routine 0: initialises the routine state, the neck part, the shadow
-    and the extra body parts of the player Id, and starts a motion
+    player routine 0: goes on to normal control, resets routine values, sets the
+    neck's turn limits, the shadow and the extra body parts of the player Id,
+    poses the model and sets a first target
  */
 VOID Pl_init(VOID);
 
 /*
     per-frame move of the player, with G.pEm set to the player's work: keeps the
     health in the save data. Unless STOP_PLAYER_MOVE is set, clears
-    ROOM_PF_FIRE, runs the Routine_0 routine, pushes the player apart
-    from the enemies, finds the object under the player, does the object step
-    check, collides with the room when not on an object, turns the neck, moves
-    the hair parts when Id bit 2 is set and clears Water. Places the shadow
+    ROOM_PF_FIRE, runs the Routine_0 routine, pushes the player out of the
+    enemies, looks for an object under the player, does the object step check
+    (Oma_pl_step_ck, which can set Routine_1), when not on an object turns the
+    hit offset and collides with the room, turns the neck, swings the hair parts
+    when Id bit 2 is set and clears Water. Stopped or not, places the shadow
     unless Be_flg 0x400 is set
  */
 VOID Player_move(VOID);
 
 /*
-    player routine 1 (normal control): locks the neck's body yaw and freezes its
-    pitch; outside Routine_1 7, picks a target with Em_ck(4000) and releases
-    both when there is one. Status_flg bits 0-2 take 2 Life periodically, faster
-    with bit 2; only without bit 2 is Life kept from going below 0 (set to 1).
-    Then runs the pad and move routines of Routine_1
+    player routine 1 (normal control): keeps the neck straight, except that
+    outside the weapon routine (Routine_1 7) it looks at the target when
+    Em_ck(4000) finds one. While any of Status_flg bits 0-2 is set, takes 2 Life
+    periodically, more often with bit 2; without bit 2, when that leaves Life
+    below 0, sets it to 1. Then runs the pad and then the move routine of
+    Routine_1
  */
 VOID Pl_move(VOID);
 
 /*
     pad routine 0 (standing): picks the next Routine_1 from the keys. With no
     direction key held, the inspect key first tries a climb or drop
-    (Oma_pl_updown_ck), then the manual AOTs
+    (Oma_pl_updown_ck), then the manual AOTs; the aim key readies a weapon
  */
 VOID pl_mv00_pad(VOID);
 
 /*
-    move routine 0 (standing): plays the idle motions, with a random wait before
-    some of them. With Life below 50, step 4 goes on to repeat motion 0x16, or
-    0x17 below 30, instead
+    move routine 0 (standing): plays a cycle of idle motions, two of which go on
+    for a random time. With Life below 50, step 4 goes on to repeat motion 0x16,
+    or 0x17 below 30, instead
  */
 VOID pl_mv00(VOID);
 
@@ -324,92 +344,100 @@ VOID pl_mv05_pad(VOID);
 
 /*
     move routine 7 (weapon): sets Be_flg bit 30 and runs the routine of the
-    weapon Sc_id
+    weapon in the player's Type
  */
 VOID pl_mv05(VOID);
 
 /*
-    weapon routine: runs the Routine_2 step of pl_mv05_w1_tbl, then holds one
-    foot still. Steps 3-5 run past that table into Pl_fire_rtn[0] to [2]
+    weapon routine of the weapons fired one shot at a time: runs the Routine_2
+    step of pl_mv05_w1_tbl (0 raise, 1 aim, 2 fire, 3 lower, 4 reload, 5 next
+    target), then holds the foot that Pl_weapon_data names still. Steps 3-5 run
+    past that table into Pl_fire_rtn[0] to [2]
  */
 VOID pl_mv05_w1(VOID);
 
 /*
     weapon step 0: picks a target with Em_ck, raises the weapon and turns to the
-    target when it is a living enemy within 30000. KEY_AIM_DOWN or KEY_AIM_UP
-    goes on early to aiming down or up
+    target when it is a living enemy within 30000. Before the raising motion
+    ends, KEY_AIM_DOWN (from motion frame 7) or KEY_AIM_UP (from frame 8) goes
+    on early to aiming down or up
  */
 VOID pl_mv05_w1_t0(VOID);
 
 /*
-    weapon step 1: holds the weapon level, up or down and turns. Goes to step 3
-    when the aim key is let go, 5 on a press of pad 1 button 0x0004, 2 to fire
-    while Equip_item_ck allows it, or else on a new press to 4 to reload (weapon
-    numbers below 9, when Tama_reload_ck allows it); otherwise that press only
-    makes a sound
+    weapon step 1: holds the weapon level, up or down and turns. A change of aim
+    only restarts the step, and letting go of the aim key goes to step 3.
+    Otherwise a new press of L1 on pad 1 goes to step 5. The fire key goes to
+    step 2 while the equipped item has a count left (Equip_item_ck); without
+    one, a new press goes to step 4 to reload (weapon numbers below 9, when
+    Tama_reload_ck finds the ammunition) or else only makes a sound
  */
 VOID pl_mv05_w1_t1(VOID);
 
 /*
-    weapon step 2: fires with the fire routine of the weapon. Weapon 8 attacks
-    again on frames 3, 5 and 7, and weapon 9 has an effect on a later frame that
-    depends on the aim. Goes to step 1 at the end of the motion, or to step 3
-    when the aim key is let go after the weapon's frame in Pl_weapon_data. The
-    shot also sets ROOM_PF_FIRE
+    weapon step 2: fires, running the weapon's fire routine on the first frame
+    and setting ROOM_PF_FIRE. Weapon 8 attacks again on frames 3, 5 and 7, and
+    weapon 9 has an effect on a later frame that depends on the aim. Goes to
+    step 1 at the end of the motion, or to step 3 when the aim key is let go
+    after the weapon's frame in Pl_weapon_data
  */
 VOID pl_mv05_w1_t2(VOID);
 
 /*
-    fire routine: three effects at the weapon-hand part, the attack, and one use
-    of the equipped item
+    fire routine of weapons 3 and 4: three effects at the weapon-hand part, the
+    attack, and one use of the equipped item
  */
 VOID pl_w03_t2_fire(VOID);
 
 /*
-    fire routine: does what pl_w03_t2_fire does, with other effects and three
-    uses of the equipped item
+    fire routine of weapons 5 and 6: does what pl_w03_t2_fire does, with other
+    effect types and three uses of the equipped item
  */
 VOID pl_w05_t2_fire(VOID);
 
 /*
-    fire routine: two effects, the attack and one use of the equipped item
+    fire routine of weapon 7: two effects, the attack and one use of the
+    equipped item
  */
 VOID pl_w07_t2_fire(VOID);
 
 /*
-    fire routine: three effects, the attack and one use of the equipped item
+    fire routine of weapon 8: three effects, the attack and one use of the
+    equipped item
  */
 VOID pl_w08_t2_fire(VOID);
 
 /*
-    fire routine: only uses the equipped item once
+    fire routine of weapon 9: only uses the equipped item once, with no attack
  */
 VOID pl_w09_t2_fire(VOID);
 
 /*
-    fire routine: only uses the equipped item once, as pl_w09_t2_fire
+    fire routine of weapon 10: does what pl_w09_t2_fire does
  */
 VOID pl_w0a_t2_fire(VOID);
 
 /*
-    fire routine: only uses the equipped item once, as pl_w09_t2_fire
+    fire routine of weapon 11: does what pl_w09_t2_fire does
  */
 VOID pl_w0b_t2_fire(VOID);
 
 /*
-    fire routine: three effects, the attack and one use of the equipped item
+    fire routine of weapon 13: three effects, the attack and one use of the
+    equipped item
  */
 VOID pl_w0d_t2_fire(VOID);
 
 /*
-    weapon step 3: lowers the weapon, with motion 6 backwards, and leaves the
-    weapon routine at its end
+    weapon step 3: clears the aim bits and lowers the weapon, with motion 6
+    backwards; leaves the weapon routine at its end
  */
 VOID pl_mv05_w1_t3(VOID);
 
 /*
-    weapon step 4: reloads with motion 13, then goes back to step 1. Weapon 7 has
-    an effect on frame 10
+    weapon step 4: reloads with motion 13, taking the aim to level; at its end
+    moves the ammunition (Tama_reload), makes a sound and goes back to step 1.
+    Weapon 7 has an effect on frame 10
  */
 VOID pl_mv05_w1_t4(VOID);
 
@@ -421,13 +449,15 @@ VOID pl_mv05_w1_t4(VOID);
 VOID pl_mv05_w1_t5(VOID);
 
 /*
-    weapon routine: runs the Routine_2 step of pl_mv05_w2_tbl, then holds foot 1
-    still
+    weapon routine of the weapons that fire while the key is held: runs the
+    Routine_2 step of pl_mv05_w2_tbl, then holds foot 1 still
  */
 VOID pl_mv05_w2(VOID);
 
 /*
-    step 0 of pl_mv05_w2_tbl: raises the weapon, as pl_mv05_w1_t0 does
+    step 0 of pl_mv05_w2_tbl: raises the weapon, as pl_mv05_w1_t0 does but with
+    fixed turn rates (0xC0 a frame to the target, 0x18 with the keys), and
+    leaving early for the other aims one frame later
  */
 VOID pl_mv05_w2_t0(VOID);
 
@@ -441,38 +471,44 @@ VOID pl_mv05_w2_t0(VOID);
 VOID pl_mv05_w2_t1(VOID);
 
 /*
-    step 2 of pl_mv05_w2_tbl: until the fire key is let go, calls the fire
-    routine every frame and sets ROOM_PF_FIRE; then plays the ending motion and
-    goes to step 1. Letting go of the aim key goes to step 1 at once
+    step 2 of pl_mv05_w2_tbl: while the fire key is held, calls the fire routine
+    every frame and sets ROOM_PF_FIRE, starting the firing motion again when the
+    aim changes. When the key is let go or the fire routine ends the firing,
+    plays the ending motion and goes to step 1. Letting go of the aim key while
+    firing goes to step 1 at once
  */
 VOID pl_mv05_w2_t2(VOID);
 
 /*
-    fire routine called every frame: spawns effects on frame counts, and while
-    Move_cnt bit 2 is clear uses the equipped item and attacks. With nothing left,
-    ends the firing with a sound
+    fire routine of weapon 12, called every frame: spawns effects on frame
+    counts, and while Move_cnt bit 2 is clear uses the equipped item and
+    attacks. With nothing left, ends the firing with a sound
  */
 VOID pl_w0c_t2_fire(VOID);
 
 /*
-    fire routine: does what pl_w0c_t2_fire does, with other effect positions
+    fire routine of weapon 19: does what pl_w0c_t2_fire does, with other effect
+    positions
  */
 VOID pl_w13_t2_fire(VOID);
 
 /*
     step 3 of pl_mv05_w2_tbl: lowers the weapon, with motion 6 backwards, and
-    leaves the weapon routine at its end
+    leaves the weapon routine at its end. Unlike pl_mv05_w1_t3, leaves the aim
+    bits set
  */
 VOID pl_mv05_w2_t3(VOID);
 
 /*
-    step 4 of pl_mv05_w2_tbl: reloads with motion 15, then goes back to step 1
+    step 4 of pl_mv05_w2_tbl: reloads with motion 15, taking the aim to level;
+    at its end calls Tama_reload, makes a sound and goes back to step 1
  */
 VOID pl_mv05_w2_t4(VOID);
 
 /*
-    weapon routine: runs the Routine_2 step of pl_mv05_w0_tbl. At the start, with
-    Be_flg 0x4000 clear, begins with step 4
+    weapon routine of weapons 1 and 2, which attack from the weapon hand: runs
+    the Routine_2 step of pl_mv05_w0_tbl. At the start, with Be_flg 0x4000
+    clear, begins with step 4, which puts the weapon into the hand
  */
 VOID pl_mv05_w0(VOID);
 
@@ -490,12 +526,12 @@ VOID pl_mv05_w0_t1(VOID);
 
 /*
     step 2 of pl_mv05_w0_tbl: the attack. On frames 6-11 it attacks from the
-    position of the weapon-hand part
+    position of the weapon-hand part; goes to step 1 at the end of the motion
  */
 VOID pl_mv05_w0_t2(VOID);
 
 /*
-    empty
+    empty; nothing refers to it
  */
 VOID pl_mv05_w0_nop(VOID);
 
@@ -514,15 +550,15 @@ VOID pl_mv05_w0_t3(VOID);
 VOID pl_mv05_w0_t4(VOID);
 
 /*
-    pad routine 8 (pushing): in step 5, when Key bit 0x10 is not held or
+    pad routine 8 (pushing): in step 5, when up (Key bit 0x10) is let go or
     STAT_PUSH_OBJ is clear, goes to step 6, which ends the push motion
  */
 VOID pl_mv0a_pad(VOID);
 
 /*
     move routine 8 (pushing): turns until the heading is less than 0x20 above a
-    multiple of 0x400, plays the start, push and end motions, then returns to
-    normal control
+    multiple of 0x400 (a quarter turn), plays the start, push and end motions,
+    then returns to standing
  */
 VOID pl_mv0a(VOID);
 
@@ -548,7 +584,8 @@ VOID pl_mv_nop0f(VOID);
 
 /*
     player routine 2: runs the damage routine of Routine_1 (Pl_dm); on the
-    first step it also sets the ground height
+    first step it first sets the ground height from the floor number and clears
+    Kage.unk00
  */
 VOID Pl_damage(VOID);
 
@@ -563,66 +600,78 @@ VOID pl_dm00(VOID);
 VOID pl_dm00_1(VOID);
 
 /*
-    damage routine: knocks the player back with motion 8, slowing down
+    damage routine: knocks the player back with motion 8, slowing from a speed
+    of 200 by 50 a frame
  */
 VOID pl_dm01(VOID);
 
 /*
-    damage routine: knocks the player forward with motion 9, slowing down
+    damage routine: knocks the player forward with motion 9, slowing as
+    pl_dm01 does
  */
 VOID pl_dm01_1(VOID);
 
 /*
-    damage routine: throws the player back with motion 13. When the floor check
-    sets its flag, goes on with motions 15, 16 and 11 (backwards), clears
-    Damage_flg, STAT_BG_HOLD and STAT_PL_BUSY and returns to normal control.
-    Otherwise plays motion 14 while the speed falls toward 0 and returns to
-    normal control without clearing STAT_PL_BUSY
+    damage routine: throws the player back with motion 13. When Floor_high_ck
+    sets its flag on the way, goes on with motions 15, 16 and 11 (backwards),
+    clears Damage_flg, STAT_BG_HOLD and STAT_PL_BUSY and returns to normal
+    control. Otherwise plays motion 14 while the speed falls toward 0, then
+    clears Damage_flg and returns to normal control without clearing
+    STAT_PL_BUSY
  */
 VOID pl_dm02(VOID);
 
 /*
-    damage routine: pushes the player forward for the first frames, with no speed
-    once the floor check sets its flag, then plays the getting-up motions and
-    returns to normal control
+    damage routine: with motion 12, pushes the player forward while Move_cnt is
+    below 15, zeroing the speed on each of those frames on which Floor_high_ck
+    sets its flag; then plays motion 16 and motion 11 backwards and returns to
+    normal control
  */
 VOID pl_dm03(VOID);
 
 /*
-    player routine 3: on the first step sets the ground height, then runs
-    pl_die00
+    player routine 3: on the first step sets the ground height and clears
+    Kage.unk00; runs pl_die00
  */
 VOID Pl_die(VOID);
 
 /*
-    plays motion 7 with a sound, holding foot 1 still, then goes to player
-    routine 7
+    plays the death: motion 7 with a sound, holding foot 1 still, then a
+    footstep sound and player routine 7
  */
 VOID pl_die00(VOID);
 
 /*
-    player routine 5: calls the player-damage routine of the enemy at pEnemy_ptr
+    player routine 5, a hit or hold that the enemy's code animates: calls the
+    player-damage routine of the enemy at pEnemy_ptr. On the first step also
+    does what Pl_damage does then
  */
 VOID Pl_Em_damage(VOID);
 
 /*
-    player routine 6: calls the player-death routine of the enemy at pEnemy_ptr
+    player routine 6, a death that the enemy's code animates: calls the
+    player-death routine of the enemy at pEnemy_ptr, with the same first step
+    as Pl_Em_damage
  */
 VOID Pl_Em_die(VOID);
 
 /*
-    player routine 7: in Routine_1 state 0, sets the shadow's colour and unk09E
-    to 120, enlarges the shadow and counts unk09E down; state 1 does the last
-    two, and goes to state 2 when the count was 0. Nothing here moves the state
-    from 0 to 1, so state 0 repeats unless Routine_1 is changed elsewhere. A
-    call that starts in state 1 writes through an unset shadow pointer
+    player routine 7, dead: turns the floor shadow into a spreading pool of
+    blood. In Routine_1 state 0, sets the shadow's colour and unk09E to 120,
+    enlarges the shadow and counts unk09E down; state 1 does the last two, and
+    goes to state 2 when the count was 0. Nothing here moves the state from 0 to
+    1, so state 0 repeats, and the pool keeps growing, unless Routine_1 is
+    changed elsewhere. A call that starts in state 1 writes through an unset
+    shadow pointer
  */
 VOID Pl_dead(VOID);
 
 /*
-    composes foot Foot_no (0 or 1) of G.pEm for its new pose and compares it
-    with where the foot was drawn. Mode 0 moves the work back so that the foot
-    stays in place; otherwise Spd_x gets the horizontal distance the foot moved
+    plants or measures foot Foot_no (0 or 1) of G.pEm after a motion step:
+    composes the foot's matrix for the new pose and compares it with the foot's
+    present world matrix, from before this step. Mode 0 shifts the work in x and
+    z so that the foot stays in place; otherwise Spd_x gets the horizontal
+    distance the foot moved
  */
 VOID Foot_set_pl(ULONG Mode, ULONG Foot_no);
 

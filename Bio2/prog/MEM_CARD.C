@@ -23,7 +23,20 @@
 #include "DEF\CONTROLLER.H"
 #include "DEF\FILECODE.H"
 
-// texts of the card screen
+// texts of the card screen, in message codes (MOJIDISP.H), found through card_mes_ofs. By number:
+//     0, 1      the first three characters of the leave entry, saving and loading
+//     2, 3      card slots 1 and 2
+//     4         three blanks and the rest of the leave entry, drawn at the same place as 0 or 1
+//     5, 6      heading of the card slot choice, saving and loading
+//     7         shown before the cards are accessed
+//     8-10      the overwrite question and its two answers, to write and not to
+//     11-13     the format question and its two answers, to format and not to
+//     14, 15    the entries of step 1: check the card slots again, leave
+//     16        an empty save slot: "NO DATA"
+//     17-23     error messages 0-6 (Card_err_x lists them)
+//     24, 25    "Leon" and "Elza" with a save count of 00 between separators; no end code: the
+//               area name is put after the first 8 bytes
+//     26        area name
 UCHAR card_mes_data[332] =
 {
     0xB4,    // 0 //
@@ -395,7 +408,8 @@ USHORT card_mes_ofs[27] =
 // memory card work area
 MWORK* pMwork = MCARD_WORK;
 
-// x position of each error message
+// screen x of each error message, by error number: 0 the format step failed; 1 card access error;
+// 2 the card is full; 3 no saved data; 4 no memory card is set; 5 saving failed; 6 loading failed
 USHORT Card_err_x[7] =
 {
     0x0045,    // 0 //
@@ -407,7 +421,8 @@ USHORT Card_err_x[7] =
     0x005A     // 6 //
 };
 
-// save area names (Shift-JIS), appended to the file title
+// save area names (Shift-JIS), appended to the file title; each ends with the bracket that closes
+// the one the title opens. The English after each index is the area name
 UCHAR Save_area[7][19] =
 {
     { 0x8A, 0xD9, 0x81, 0x40, 0x8F, 0xAC, 0x95, 0x94, 0x89, 0xAE, 0x81, 0x40, 0x82, 0x50, 0x82, 0x65, 0x81, 0x76, 0x00 },    // 0 // Mansion, small room, 1F
@@ -440,7 +455,7 @@ INT Card_access(INT Mode, UCHAR* pSave, INT Param2, UCHAR Param3)
     UCHAR blink_cnt;                // frame counter of the blinking cursor
     UCHAR cursor;                   // selected entry
     UCHAR cursor_max;               // last entry of the current menu
-    UCHAR rpt_cnt;                  // frames left before the pad repeats
+    UCHAR rpt_cnt;                  // frames left before the cursor buttons are read again
     UCHAR cursor_prev;              // cursor of the last frame
     UCHAR err_code;                 // number of the error message to show
     UCHAR sel_cursor;               // save slot kept while a message or question is shown
@@ -448,9 +463,9 @@ INT Card_access(INT Mode, UCHAR* pSave, INT Param2, UCHAR Param3)
     ULONG slot;                     // save slot being written
     ULONG Wslot;                    // bit per slot whose status is odd (Wslot_check)
     MWORK* pMc;                     // the card screen's work
-    CFILE_INFO File_info;           // files found on the card
+    CFILE_INFO File_info;           // directory listing; its names also hold the name of a new save
     UCHAR Mess[72];                 // title of the save file
-    LONG Total_size;                // bytes used by the files on the card
+    LONG Total_size;                // sum of the sizes of the files that step 5's search lists
     UCHAR* pBuf;                    // unused
 
     pMc = pMwork;
@@ -462,6 +477,8 @@ INT Card_access(INT Mode, UCHAR* pSave, INT Param2, UCHAR Param3)
 
     while (1)
     {
+        // the cursor buttons are read on a new press, then 20 frames later and every 6 frames
+        // after that
         if (G.Padd1_trg & (PAD_SELECT | PAD_UP | PAD_DOWN))
         {
             rpt_cnt = 0x13;
@@ -474,6 +491,8 @@ INT Card_access(INT Mode, UCHAR* pSave, INT Param2, UCHAR Param3)
             }
             rpt_cnt = 5;
         }
+        // Select moves down like Down. The cursor wraps in the slot choices (steps 2 and 6) and
+        // on the frame Select is pressed; otherwise it stops at the ends
         if (Rno == 6 || Rno == 2 || (G.Padd_trg & PAD_SELECT))
         {
             if (G.Padd1 & PAD_UP)
@@ -517,6 +536,7 @@ INT Card_access(INT Mode, UCHAR* pSave, INT Param2, UCHAR Param3)
 rpt_dec:
         rpt_cnt--;
 pad_done:
+        // the cursor shows for 16 frames and hides for 16, starting over when it moves
         if (cursor != cursor_prev)
         {
             blink_cnt = 0;
@@ -528,6 +548,8 @@ pad_done:
         switch (Rno)
         {
         case 0:
+            // check both card slots. A slot with an odd status is unusable: with one such slot
+            // take the other, with two show error 4, with none let the player choose
             Wslot = Wslot_check();
             if (Wslot == 1 || Wslot == 2)
             {
@@ -546,6 +568,7 @@ pad_done:
             break;
 
         case 1:
+            // after a message: check the slots again (entry 0) or leave
             cursor_max = 1;
             if ((G.Key_trg & KEY_CONFIRM) || (G.Padd_trg & PAD_START))
             {
@@ -563,6 +586,7 @@ pad_done:
             break;
 
         case 2:
+            // choose a card slot (entries 0 and 1) or leave
             cursor_max = 2;
             if ((G.Key_trg & KEY_CONFIRM) || (G.Padd_trg & PAD_START))
             {
@@ -580,6 +604,7 @@ pad_done:
             break;
 
         case 3:
+            // show error message err_code until a button, then go to step 1
             cursor_max = 0;
             cursor = 0;
             if ((G.Key_trg & (KEY_CONFIRM | KEY_CANCEL)) || (G.Padd_trg & PAD_START))
@@ -589,12 +614,15 @@ pad_done:
             break;
 
         case 4:
+            // get the waiting message on screen before step 5 reads the card
             Mess_print(0x37, 0xC0, MESS_STR(7), 0);
             Rno = 5;
             Task_sleep(1);
             break;
 
         case 5:
+            // read the chosen card: the save slots, and for Total_size the sizes of the files
+            // that an empty pattern lists
             cursor_max = 5;
             Card_check(pMc->Port);
             err_code = Card_format_check(pMc->Port);
@@ -604,6 +632,7 @@ pad_done:
                 Card_search(pMc->Port, &File_info, "");
                 Total_size = File_info.total_size;
             }
+            // err_code here is a card event: 0 end of i/o, 1 time out, 2 new card, 3 error
             switch (err_code)
             {
             case 1:
@@ -611,6 +640,8 @@ pad_done:
                 err_code = 4;
                 break;
             case 0:
+                // when saving, not when loading, a card with no save of this game gets error 3,
+                // the message for no saved data
                 if (Mode == 0 && pMc->File_info.num == 0)
                 {
                     Rno = 3;
@@ -632,6 +663,7 @@ pad_done:
             break;
 
         case 6:
+            // choose a save slot (entries 0-4) or leave; cancel goes back to step 0
             cursor_max = 5;
             if ((G.Key_trg & KEY_CONFIRM) || (G.Padd_trg & PAD_START))
             {
@@ -664,8 +696,10 @@ pad_done:
             break;
 
         case 7:
+            // act on the chosen slot
             if (Mode == 0)
             {
+                // the new file's name: the game's prefix and the slot digit
                 strcpy(File_info.title[cursor], "BISLPS-002220");
                 File_info.title[cursor][12] += cursor;
                 if (pMc->F_num[cursor] < 5)
@@ -674,6 +708,7 @@ pad_done:
                     cursor = 0;
                     Rno = 13;
                 }
+                // 0x1E000 is 15 blocks of 8 KB: with that much in use there is no room
                 else if (Total_size != 0x1E000)
                 {
                     Rno = 8;
@@ -701,8 +736,11 @@ pad_done:
             break;
 
         case 8:
+            // save
             Save_push();
             slot = cursor;
+            // update the slot's entry in the buffer; this copies all of the game state after the
+            // card header, far more than the entry's 0x80 bytes
             Memcpy(pSave + (slot * 0x80 + 0x1430), &G.SaveData.Max_item_num, 0x1230);
             Card_mess_make(Mess, (UCHAR*)&G.SaveData);
             if ((UCHAR)Card_write((_CARD*)&G.SaveData, pMc->Port, (CHAR*)File_info.title[slot], (CHAR*)Mess, 0x800) == 0)
@@ -714,6 +752,7 @@ pad_done:
             break;
 
         case 9:
+            // load: 0x800 bytes are read, but the whole 0x1430-byte block is copied back
             if ((UCHAR)Card_read(pSave, (CHAR*)pMc->File_info.title[pMc->F_num[cursor]], 0x800, 0) != 0)
             {
                 err_code = 6;
@@ -725,6 +764,7 @@ pad_done:
             goto done;
 
         case 10:
+            // format question: format (entry 0), or go to step 1; cancel goes to step 0
             cursor_max = 1;
             if ((G.Key_trg & KEY_CONFIRM) || (G.Padd_trg & PAD_START))
             {
@@ -746,6 +786,7 @@ pad_done:
             break;
 
         case 11:
+            // format the card if loading its directory reports a new card, then read it again
             r = Card_check(pMc->Port);
             if (r == 0)
             {
@@ -760,6 +801,7 @@ pad_done:
             }
             else
             {
+                // error 4 for a time out, 0 otherwise
                 err_code = (r == 1) << 2;
                 cursor = 0;
                 Rno = 3;
@@ -767,6 +809,7 @@ pad_done:
             break;
 
         case 12:
+            // show error message err_code under the save slots until a button, then back to them
             cursor_max = 0;
             cursor = 0;
             if ((G.Key_trg & (KEY_CONFIRM | KEY_CANCEL)) || (G.Padd_trg & PAD_START))
@@ -779,6 +822,7 @@ pad_done:
             break;
 
         case 13:
+            // overwrite question: entry 0 saves (step 8); entry 1 or cancel goes back
             cursor_max = 1;
             if ((G.Key_trg & KEY_CONFIRM) || (G.Padd_trg & PAD_START))
             {
@@ -822,7 +866,7 @@ done:
 
 VOID Cardaccess_init(VOID)
 {
-    Memclr(pMwork, 0x66);
+    Memclr(pMwork, 0x66);           // in words: the whole MWORK
     Main.Vloop = 0;
     Bg_image_set(0x140, 0xF0, 1);
     Cd_read(TITLEU_TIM, (ULONG*)TIMFile, "MEMORY CARD BG");
@@ -862,12 +906,15 @@ VOID Card_mess_disp(ULONG Rno, INT Mode, ULONG Cursor, ULONG Err_code)
     MWORK* p;                       // the card screen's work
 
     p = pMwork;
+    // steps 0, 4, 5 and 11 draw nothing here. Menu rows are 24 dots apart, save slot rows 20 and
+    // the overwrite question's answers 18
     switch (Rno)
     {
     case 0:
         break;
 
     case 2:
+        // card slot choice
         if (Mode == 0)
         {
             Mess_print(0x1B, 0x40, MESS_STR(5), 0);
@@ -885,10 +932,12 @@ VOID Card_mess_disp(ULONG Rno, INT Mode, ULONG Cursor, ULONG Err_code)
         break;
 
     case 13:
+        // the overwrite question, over the save slots
         Mess_print(0x30, 0xB2, MESS_STR(8), 0x10);
         Mess_print(0x8B, 0xC4, MESS_STR(9), 0);
         Mess_print(0x8B, 0xD6, MESS_STR(10), 0);
         Cursor_disp(0x7B, Cursor * 0x12 + 0xC4);
+        // fall through
     case 6:
     case 7:
     case 8:
@@ -898,6 +947,7 @@ VOID Card_mess_disp(ULONG Rno, INT Mode, ULONG Cursor, ULONG Err_code)
         {
             if (p->F_num[i] < 5)
             {
+                // the slot's saved game state: [1] is Save_cnt and [2] Pl_id
                 pInfo = p->pSave + (i * 0x80 + 0x1430);
                 if (pInfo[2] & 3)
                 {
@@ -908,6 +958,7 @@ VOID Card_mess_disp(ULONG Rno, INT Mode, ULONG Cursor, ULONG Err_code)
                     Memcpy(Mess, MESS_STR(24), 9);
                 }
                 Memcpy(Mess + 8, MESS_STR(26 + (UCHAR)Save_area_no(pInfo)), 0x10);
+                // add the save count to the two '0' characters
                 Mess[5] += pInfo[1] / 10;
                 Mess[6] += pInfo[1] % 10;
             }
@@ -917,6 +968,7 @@ VOID Card_mess_disp(ULONG Rno, INT Mode, ULONG Cursor, ULONG Err_code)
             }
             Mess_print(0x29, 0x38 + i * 0x14, Mess, 0);
         }
+        // the leave entry below the slots: text 4, with text 0 or 1 in its three leading blanks
         Mess_print(0x29, 0x9C, MESS_STR(4), 0);
         if (Mode == 0)
         {
@@ -1064,6 +1116,8 @@ LONG Save_area_no()
 
 VOID Card_mess_make(UCHAR* Mess, VOID* pSave)
 {
+    // 0x2A bytes of full-width characters: "BIO HAZARD", an opening bracket, "Elza" or "Leon" and
+    // "00" between slashes
     if (G.SaveData.Pl_id & 1)
     {
         Memcpy(Mess, "\x82\x61\x82\x68\x82\x6e\x81\x40\x82\x67\x82\x60\x82\x79\x82\x60\x82\x71\x82\x63\x81\x40\x81\x75\x82\x64\x82\x8c\x82\x9a\x82\x81\x81\x40\x81\x5e\x82\x4f\x82\x4f\x81\x5e", 0x2A);
@@ -1072,6 +1126,7 @@ VOID Card_mess_make(UCHAR* Mess, VOID* pSave)
     {
         Memcpy(Mess, "\x82\x61\x82\x68\x82\x6e\x81\x40\x82\x67\x82\x60\x82\x79\x82\x60\x82\x71\x82\x63\x81\x40\x81\x75\x82\x6b\x82\x85\x82\x8f\x82\x8e\x81\x40\x81\x5e\x82\x4f\x82\x4f\x81\x5e", 0x2A);
     }
+    // add the save count to the second byte of each of the two full-width zeros
     Mess[0x25] += G.SaveData.Save_cnt / 10;
     Mess[0x27] += G.SaveData.Save_cnt % 10;
     Memcpy(Mess + 0x2A, Save_area[(UCHAR)Save_area_no(pSave)], 0x13);
@@ -1088,6 +1143,8 @@ VOID Save_push(VOID)
 VOID Card_event_set(VOID)
 {
     EnterCriticalSection();
+    // classes: 0xF4000001 software card, 0xF0000011 hardware card. Events: 4 end of i/o, 0x100
+    // time out, 0x2000 new card, 0x8000 error. Mode 0x2000: no interrupt, polled with TestEvent
     Ev0 = OpenEvent(0xF4000001, 4, 0x2000, 0);
     Ev1 = OpenEvent(0xF4000001, 0x100, 0x2000, 0);
     Ev2 = OpenEvent(0xF4000001, 0x2000, 0x2000, 0);
@@ -1107,6 +1164,7 @@ VOID Card_event_set(VOID)
 
 VOID Clear_event(VOID)
 {
+    // testing an event that has occurred resets it
     TestEvent(Ev0);
     TestEvent(Ev1);
     TestEvent(Ev2);
@@ -1133,17 +1191,19 @@ ULONG Card_write(_CARD* Head, UCHAR Port, CHAR* Name, CHAR* Title, ULONG Cap)
     Blocks = Cap >> 13;
     Blocks += (Cap & 0x1FFF) != 0;
     Head->blockEntry = Blocks;
-    Fname[2] += Port;
+    Fname[2] += Port;               // "bu00:" or "bu10:"
     strcpy(Fname + 5, Name);
     strcpy(Head->title, Title);
 
+    // create the file (0x200), with its number of blocks in the high halfword. The result is not
+    // tested: opening for writing below shows whether the file is there
     Fd = open(Fname, (Head->blockEntry << 16) | 0x200);
     close(Fd);
 
     for (Attempt = 0; Attempt < 3; Attempt++)
     {
         Try = 30;
-        while ((Fd = open(Fname, 2)) == -1)
+        while ((Fd = open(Fname, 2)) == -1)     // 2: write; below, 1: read
         {
             VSync(2);
             if (--Try == 0)
@@ -1225,6 +1285,7 @@ VOID Card_search(ULONG Port, CFILE_INFO* Buff, CHAR* Pattern)
         printf("--------- Port:%d path:%s\n", Port, Fname);
     }
 
+    // end each name after 20 characters and empty the unused entries
     for (i = 0; i < 15; i++)
     {
         if (i < Buff->num)
@@ -1249,6 +1310,7 @@ ULONG Card_check(LONG Port)
     Clear_event();
     do
     {
+        // the card functions take a channel number, the port in bits 4-7
         if (_card_info(Port << 4) != 0)
         {
             Status = Get_card_event();
@@ -1296,7 +1358,7 @@ ULONG Card_format(LONG Port)
     CHAR Key[6] = "bu00:";          // "bu00:" device name
 
     Key[2] += Port;
-    return format(Key) ^ 1;
+    return format(Key) ^ 1;         // format returns 1 on success
 }
 
 ULONG Get_card_event(VOID)

@@ -1,4 +1,5 @@
-# the project sources are LF (UTF-8 without BOM)
+# the files under Bio2 are LF, UTF-8 without BOM: this keeps editors that read this file, Visual Studio among them,
+# saving them that way
 [Bio2/**]
 end_of_line = lf
 charset = utf-8

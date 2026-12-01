@@ -21,22 +21,26 @@
     per-frame routine of the character with id 0x4D: stores the distance to the
     player in SPL_DIST, applies falling, searches the route to the player, runs
     the Routine_0 routine, then the collision, neck, sound and shadow work. While
-    STOP_ENEMY_MOVE or Sc_id bit 5 is set, only the shadow is drawn
+    STOP_ENEMY_MOVE or Type bit 5 is set, only the shadow is drawn
  */
 static VOID Em4d(VOID);
 
 /*
-    sets up the character, with Life -1, and starts its first motion; with Sc_id
-    bit 6 set it starts in Routine_0 4, Routine_1 6
+    sets up the character: Life -1, hit size, shadow, neck (it looks at the
+    player) and the first frame of motion 2. With Type bit 6 set it starts in
+    Routine_0 4, Routine_1 6
  */
 static VOID Em4d_Init(VOID);
 
 /*
-    looks with Spl_near_em_ck for an enemy within 15000: sets the whole of Sc_id
-    to 1 when one is found, else to 0. Calls Spl_soba_pos_set with the distance
-    1500 (1000 when no enemy is found) and the angle that gives (1300 when no
-    enemy is found), without its second angle, stores the distance it returns in
-    SPL_DIST and runs the move type of Sc_id
+    picks a point near the player, then runs the move type. Looks with
+    Spl_near_em_ck for an enemy within 15000 and sets the whole of Type to 1
+    when one is found, else to 0. Calls Spl_soba_pos_set with the distance 1500
+    (1000 with no enemy) and an angle from the player's heading (the angle from
+    that enemy to the player, or 1300 with none), without its second angle: that
+    stores the nearer of its two points in Goal_x / Goal_z (SPL_FREE). Stores
+    the returned distance in SPL_DIST and runs the move type of the work's Type
+    (for Type 1 see Em4d_move_tbl)
  */
 static VOID Em4d_Move(VOID);
 

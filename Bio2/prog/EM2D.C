@@ -43,8 +43,8 @@ static VOID Em2d_Init(ENEMY_WORK* pEm)
     {
         pEm->Free[i] = 0;
     }
-    pEm->Be_flg &= 0x1FFFFFFF;
-    *(ULONG*)&pEm->Routine_0 = 1;
+    pEm->Be_flg &= 0x1FFFFFFF;    // bits 29-31: the weapon aims that can hit it
+    *(ULONG*)&pEm->Routine_0 = 1;    // Routine_0 1, with Routine_1 to Routine_3 cleared
     pEm->Move_no = 0;
     pEm->Move_cnt = 0;
     pEm->Hokan_flg = 0;
@@ -55,13 +55,15 @@ static VOID Em2d_Move(ENEMY_WORK* pEm)
 {
     PARTS_W* parts;    // the body parts
 
+    // step 0 waits for the event, 1 restarts the motion, 2 plays it; at 3 nothing runs, which
+    // leaves the last pose
     switch (pEm->Routine_1)
     {
     case 0:
-        if (Flg_ck(G.SaveData.Room_flg, 31))
+        if (Flg_ck(G.SaveData.Room_flg, ROOM_EVENT_31))
         {
             pEm->Routine_1++;
-            Flg_off(G.SaveData.Room_flg, 31);
+            Flg_off(G.SaveData.Room_flg, ROOM_EVENT_31);
         }
         break;
     case 1:
@@ -71,6 +73,10 @@ static VOID Em2d_Move(ENEMY_WORK* pEm)
         pEm->Routine_1++;
         // fall through
     case 2:
+        // M.t is a part's position relative to its parent. The motion code moves only the first
+        // part, so these steps add up. Over a motion of 60 frames or more, y changes by +343 for
+        // part 1 in motion frames 0-29, by -103 for part 2 in frames 40-47, and by +150 for parts
+        // 4, 6, 8 and 10 in frames 47-59
         parts = pEm->pSin_parts_ptr;
         if (pEm->Move_cnt < 10)
         {

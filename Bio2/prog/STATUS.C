@@ -27,12 +27,20 @@
 #include "OM.H"
 #include "DEF\CONTROLLER.H"
 #include "DEF\FILECODE.H"
+#include "DEF\FLAG.H"
 
 // globals without an initialiser
 ST_WORK St;                 // the status screen work
 
 // the sprite groups { Clut, Num, pData, pPrim }: 0-11 the item screen, 12-18 the map screen,
-// 19-24 the map hint screen
+// 19-24 the unused map hint screen (no code selects it). The group number selects what
+// St_disp_sprt does with it:
+//     frame 0, 12, 19; item list 1, 13, 20; menu cursor 5, 15, 21
+//     command menu 6, 16, 22 (item, map, unused map hint screen)
+//     item cursor 8, 17, 23; second item cursor 9, 18, 24
+//     item screen only: 2 condition, 3 face panel, 4 wall, 7 item command window, 10 life gauge
+//     panel, 11 the four pieces at the screen edges, shown with the map
+//     map screen only: 14 map cursor
 ST_SPRT_TBL St_sprt_tbl[25] =
 {
     { 0, 26, St_sprt_frame,       ST_ITEM_GRP_SPRT(0) }, // 0 //
@@ -115,7 +123,8 @@ VOID (*St_proc_tbl[3])(VOID) =
     St_exit // 2 //
 };
 
-// screen set-up, by St.rtn[1]
+// screen set-up, by St.rtn[1]: 0 item screen, 1 map screen, 2 unused map hint screen. The two
+// tables below share this index
 VOID (*St_init_tbl[3])(VOID) =
 {
     St_init_item_screen, // 0 //
@@ -131,7 +140,7 @@ VOID (*St_main_tbl[3])(VOID) =
     Map_screen_wait // 2 //
 };
 
-// drawn while fading out, by St.rtn[1]
+// the screen's drawing routine, run by St_exit while it fades out, by St.rtn[1]
 VOID (*St_exit_tbl[3])(VOID) =
 {
     St_disp_item_screen, // 0 //
@@ -154,6 +163,7 @@ VOID Status_init(VOID)
     UCHAR i;                        // item slot
     INT val;                        // item id, then count, of a starting item
 
+    // ITEMALL.PIX holds one 40 by 30 picture of 8-bit pixels (0x4B0 bytes) per item id, in id order
     Cd_read(ITEMALL_PIX, (ULONG*)RDTFile, 0);
     if (G.Player.Id < 4)
     {
@@ -179,7 +189,7 @@ VOID Status_init(VOID)
             G.SaveData.Item_work[i].Num = val;
         }
     }
-    for (; i < 10; i++)
+    for (; i < 10; i++)         // empty the other four slots
     {
         G.SaveData.Item_work[i].Id = 0;
         G.SaveData.Item_work[i].Num = 0;
@@ -187,7 +197,7 @@ VOID Status_init(VOID)
         Pix_clear(i);
     }
     St.equip_no_old = 0x80;
-    St.equip_no = 0;
+    St.Equip_item_no = 0;
     St.rtn[0] = 0;
     St.rtn[1] = 0;
     St.rtn[2] = 0;
@@ -212,13 +222,15 @@ VOID Status_task(VOID)
 VOID Status(VOID)
 {
     Task_suspend(0);
-    Pad_rep_set(0xF000, 0xF, 4);
-    Main.Vloop = 0;
+    Pad_rep_set(0xF000, 0xF, 4);    // the four directions auto-repeat
+    Main.Vloop = 0;                 // VSync argument while the screen is up; St_exit puts back 2
     DrawSync(0);
+    // the GTE for the current cut, with the screen centre as the origin
     InitGeom();
     SetGeomOffset(160, 120);
     SetGeomScreen(G.pRoom->pRcut[G.SaveData.Cut_no].ViewR >> 7);
     Set_view(&G.pRoom->pRcut[G.SaveData.Cut_no]);
+    // eight CLUTs on VRAM lines 488 to 495, from x 256
     St.clut[0] = GetClut(0x100, 0x1E8);
     St.clut[1] = GetClut(0x100, 0x1E9);
     St.clut[2] = GetClut(0x100, 0x1EA);
@@ -227,33 +239,37 @@ VOID Status(VOID)
     St.clut[5] = GetClut(0x100, 0x1ED);
     St.clut[6] = GetClut(0x100, 0x1EE);
     St.clut[7] = GetClut(0x100, 0x1EF);
-    SetDrawMode(&St.dmode[0][0], 0, 0, getTPage(1, 0, 640, 256), 0);
-    SetDrawMode(&St.dmode[0][1], 0, 0, getTPage(1, 0, 640, 256), 0);
-    SetDrawMode(&St.dmode[1][0], 0, 0, getTPage(0, 0, 704, 256), 0);
-    SetDrawMode(&St.dmode[1][1], 0, 0, getTPage(0, 0, 704, 256), 0);
-    SetDrawMode(&St.dmode[2][0], 0, 0, getTPage(0, 0, 448, 256), 0);
-    SetDrawMode(&St.dmode[2][1], 0, 0, getTPage(0, 0, 448, 256), 0);
-    St.list_x = 13;
-    St.list_y = 82;
+    // the texture pages, a draw mode per display buffer: [0] the sprites of St_init_item_sprt
+    // (item pictures, panel pieces and background; 8-bit), [1] the sprite groups and digits
+    // (4-bit), [2] the map sprites (4-bit)
+    SetDrawMode(&St.Dmode[0][0], 0, 0, getTPage(1, 0, 640, 256), 0);
+    SetDrawMode(&St.Dmode[0][1], 0, 0, getTPage(1, 0, 640, 256), 0);
+    SetDrawMode(&St.Dmode[1][0], 0, 0, getTPage(0, 0, 704, 256), 0);
+    SetDrawMode(&St.Dmode[1][1], 0, 0, getTPage(0, 0, 704, 256), 0);
+    SetDrawMode(&St.Dmode[2][0], 0, 0, getTPage(0, 0, 448, 256), 0);
+    SetDrawMode(&St.Dmode[2][1], 0, 0, getTPage(0, 0, 448, 256), 0);
+    St.Status_pos_x = 13;
+    St.Status_pos_y = 82;
     St.menu_x = 126;
     St.wall_x = 14;
     St.menu_y = 26;
     St.wall_x2 = 215;
     St.wall_y = 26;
-    St.cursor = 0;
-    St.icursor = 0;
-    St.icursor2 = 0;
-    St.cursor_sub = 0;
+    St.Mcursol0 = 0;
+    St.Icursol_main = 0;
+    St.Icursol_sub = 0;
+    St.Mcursol1 = 0;
     St.icursor_bak = 0;
     St.wall_y2 = 164;
-    St.equip_id_old = G.SaveData.Item_work[St.equip_no].Id;
-    St.ecg_cnt2 = 32;
-    St.ecg_cnt = 32;
+    // with nothing equipped (0x80) the index is past the item slots; St_exit reads it the same way
+    St.Equip_item_id_old = G.SaveData.Item_work[St.Equip_item_no].Id;
+    St.Ecg_x = 32;
+    St.Heal_x = 32;
     St.cursor_on = 0;
-    St.scan_y = 106;
+    St.Cure_y = 106;
     St.bright = 0;
     St.bright_cnt = 0;
-    St.ecg_mode = 0;
+    St.Recover_type = 0;
     St.Mixed_id = 0;
     St.ofs_x0 = 0;
     St.ofs_y0 = 0;
@@ -276,35 +292,38 @@ VOID St_exit(VOID)
     RECT rect;                      // unused
     ULONG* pStatus;                 // &G.Status_flg
 
+    // keep drawing the screen while fade 0 darkens it
     Fade_set(0x200, 0x1800, 7, 0);
     Fade_adjust(0, 0x200, 0x404040, 0);
     while (Fade_status(0) == 0)
     {
         St_exit_tbl[St.rtn[1]]();
-        if (St.rtn[1] == 1)
+        if (St.rtn[1] == 1)     // the map screen also runs the object models
         {
             Om_move();
             Om_trans();
         }
         Task_sleep(1);
     }
-    if (St.equip_id_old != G.SaveData.Item_work[St.equip_no].Id)
+    if (St.Equip_item_id_old != G.SaveData.Item_work[St.Equip_item_no].Id)
     {
+        // hold the screen black while the new weapon loads
         Fade_set(0x200, 0, 7, 0);
         Fade_adjust(0, 0x7FFF, 0xFFFFFF, 0);
         Task_sleep(2);
-        if (St.equip_no == 0x80)
+        // the weapon number is the item id; 1 with nothing equipped
+        if (St.Equip_item_no == 0x80)
         {
-            G.Player.Sc_id = 1;
+            G.Player.Type = 1;
         }
         else
         {
-            G.Player.Sc_id = G.SaveData.Item_work[St.equip_no].Id;
+            G.Player.Type = G.SaveData.Item_work[St.Equip_item_no].Id;
         }
-        G.Player.Be_flg &= ~0x4000;
-        G.Player.pSin_parts_ptr[15].Be_flg = 1;
+        G.Player.Be_flg &= ~0x4000;     // clear: pl_mv05_w0 has not put the weapon into the hand
+        G.Player.pSin_parts_ptr[15].Be_flg = 1;     // part 15, which pl_mv05_w0 hides, is on again
         Pl_weapon_ch();
-        Snd_sys_arms_set(G.Player.Sc_id, (ULONG*)TIMFile);
+        Snd_sys_arms_set(G.Player.Type, (ULONG*)TIMFile);
     }
     if (St.rtn[1] == 1)
     {
@@ -313,7 +332,7 @@ VOID St_exit(VOID)
     else
     {
         Main.Bg_chg_flg = 2;
-        Bg_set_mode(0, 0);
+        Bg_set_mode(BG_MODE_PICTURE, 0);
     }
     pStatus = &G.Status_flg;
     Main.Vloop = 2;
@@ -326,7 +345,7 @@ VOID St_exit(VOID)
     St.rtn[2] = 0;
     St.rtn[3] = 0;
     St.rtn[4] = 0;
-    *pStatus &= ~0x200;
+    *pStatus &= ~STAT_STATUS_EXIT;
     Task_signal(0);
     Task_exit();
 }
@@ -341,6 +360,7 @@ SPRT* St_init_sprt(UCHAR no)
     d = St_sprt_tbl[no].pData;
     n = St_sprt_tbl[no].Num;
     p = St_sprt_tbl[no].pPrim;
+    // two identical sprites per record, one for each display buffer
     for (i = 0; i < n; i++)
     {
         setSprt(p);
@@ -375,7 +395,9 @@ SPRT* St_init_num_sprt(SPRT* p)
     USHORT n;                       // number of digit sprites
     USHORT i;                       // sprite number
 
+    // three digits for each of the ten slots, and on the item screen three for the equipped weapon
     n = (St.rtn[1] == 0) ? 33 : 30;
+    // u0 and v0 point at digit 0 of a row of 8 by 8 digits; St_disp_num sets the digit
     for (i = 0; i < n; i++)
     {
         setSprt(p);
@@ -410,7 +432,10 @@ SPRT* St_init_item_sprt(SPRT* p)
     USHORT i;                       // item slot, then background column
     USHORT j;                       // background row
 
+    // every primitive below is a pair, one per display buffer; St_disp_item_screen walks them in
+    // this order
     clut = GetClut(0, 0x1E4);
+    // the pictures of the item slots, each showing its own cell of the picture page
     for (i = 0; i < 10; i++)
     {
         setSprt(p);
@@ -436,6 +461,7 @@ SPRT* St_init_item_sprt(SPRT* p)
         p->clut = clut;
         p++;
     }
+    // item screen: the face panel's sprite (cell 10)
     if (St.rtn[1] == 0)
     {
         setSprt(p);
@@ -461,6 +487,8 @@ SPRT* St_init_item_sprt(SPRT* p)
         p->clut = clut;
         p++;
     }
+    // two pairs for the large item picture, one for each cell of a double width item; their u0, v0
+    // and position are set when the picture is drawn
     setSprt(p);
     setSemiTrans(p, 1);
     setRGB0(p, 128, 128, 128);
@@ -507,6 +535,7 @@ SPRT* St_init_item_sprt(SPRT* p)
     p++;
     if (St.rtn[1] == 0)
     {
+        // an 80 by 30 sprite that St_disp_item_screen places on the face panel
         setSprt(p);
         setSemiTrans(p, 1);
         setRGB0(p, 128, 128, 128);
@@ -529,6 +558,7 @@ SPRT* St_init_item_sprt(SPRT* p)
         p->h = 30;
         p->clut = clut;
         p++;
+        // the 128 by 63 panel drawn at St.wall_x/y; it and the background use the next CLUT line
         clut = GetClut(0, 0x1E5);
         setSprt(p);
         setSemiTrans(p, 1);
@@ -552,6 +582,7 @@ SPRT* St_init_item_sprt(SPRT* p)
         p->h = 63;
         p->clut = clut;
         p++;
+        // the background: one 40 by 40 texture tiled in 8 columns and 6 rows
         for (i = 0; i < 8; i++)
         {
             for (j = 0; j < 6; j++)
@@ -588,6 +619,7 @@ LINE_F2* St_init_line(LINE_F2* p)
 {
     USHORT i;                       // line number
 
+    // 64 pairs, one line per display buffer: St_disp_ecg uses 32 for the wave and 32 for the sweep
     for (i = 0; i < 64; i++)
     {
         setLineF2(p);
@@ -613,27 +645,30 @@ SPRT* St_init_map_sprt(VOID)
     USHORT j;                       // floor map sprite number
 
     clut = GetClut(0x100, 0x1F5);
-    d = St_map_floor_tbl[St.map_floor].pData;
-    n = St_map_floor_tbl[St.map_floor].Num;
-    St.map_x = (G.Player.Pos_x + 25000) / St_map_pos_tbl[St.map_no].Scale_x + St_map_pos_tbl[St.map_no].X;
-    St.map_y = -(G.Player.Pos_z + 25000) / St_map_pos_tbl[St.map_no].Scale_z + St_map_pos_tbl[St.map_no].Y;
+    d = St_map_floor_tbl[St.Map_no].pMap_data;
+    n = St_map_floor_tbl[St.Map_no].Num;
+    // a first marker position; St_disp_map_marker computes it again, with a different formula,
+    // before it queues the marker
+    St.Map_pos_x = (G.Player.Pos_x + 25000) / St_map_pos_tbl[St.map_room_no].Scale_x + St_map_pos_tbl[St.map_room_no].X;
+    St.Map_pos_y = -(G.Player.Pos_z + 25000) / St_map_pos_tbl[St.map_room_no].Scale_z + St_map_pos_tbl[St.map_room_no].Y;
     p = St_map_ft4;
     sp = St_map_sprt;
+    // the player marker: an 8 by 8 quad centred on the position, in both display buffers
     for (i = 0; i < 2; i++)
     {
         setPolyFT4(p);
         setSemiTrans(p, 1);
         setRGB0(p, 128, 128, 128);
         p->clut = St.clut[6];
-        p->tpage = 0x1B;
-        p->x0 = St.map_x - 4;
-        p->y0 = St.map_y - 4;
-        p->x1 = St.map_x + 4;
-        p->y1 = St.map_y - 4;
-        p->x2 = St.map_x - 4;
-        p->y2 = St.map_y + 4;
-        p->x3 = St.map_x + 4;
-        p->y3 = St.map_y + 4;
+        p->tpage = 0x1B;        // the 4-bit page at VRAM (704, 256)
+        p->x0 = St.Map_pos_x - 4;
+        p->y0 = St.Map_pos_y - 4;
+        p->x1 = St.Map_pos_x + 4;
+        p->y1 = St.Map_pos_y - 4;
+        p->x2 = St.Map_pos_x - 4;
+        p->y2 = St.Map_pos_y + 4;
+        p->x3 = St.Map_pos_x + 4;
+        p->y3 = St.Map_pos_y + 4;
         p->u0 = 224;
         p->v0 = 128;
         p->u1 = 232;
@@ -644,6 +679,7 @@ SPRT* St_init_map_sprt(VOID)
         p->v3 = 136;
         p++;
     }
+    // St_map_sprt: two fixed sprites and then the floor's sprites, a pair of each
     for (i = 0; i < 2; i++)
     {
         setSprt(sp);
@@ -710,32 +746,37 @@ SPRT* St_disp_map_marker(VOID)
     USHORT i;                       // sprite number
 
     sp = St_map_sprt;
-    n = St_map_floor_tbl[St.map_floor].Num;
+    n = St_map_floor_tbl[St.Map_no].Num;
+    // map pixel = (world + 32000) * scale / 2^20, rounded to the nearest pixel (worked in tenths:
+    // add 5, divide by 10), then moved to the entry's origin. World z is negated: it grows up the
+    // screen
     x = (G.Player.Pos_x + 32000) * 10;
-    x *= St_map_pos_tbl[St.map_no].Scale_x;
+    x *= St_map_pos_tbl[St.map_room_no].Scale_x;
     x >>= 20;
     x += 5;
     x /= 10;
-    x += St_map_pos_tbl[St.map_no].X;
-    St.map_y = -((((G.Player.Pos_z + 32000) * 10 * St_map_pos_tbl[St.map_no].Scale_z) >> 20) + 5) / 10
-               + St_map_pos_tbl[St.map_no].Y;
+    x += St_map_pos_tbl[St.map_room_no].X;
+    St.Map_pos_y = -((((G.Player.Pos_z + 32000) * 10 * St_map_pos_tbl[St.map_room_no].Scale_z) >> 20) + 5) / 10
+               + St_map_pos_tbl[St.map_room_no].Y;
     p = St_map_ft4;
     if (G.Cbuf_id == 0)
     {
         p = St_map_ft4 + 1;
     }
-    p->r0 = St.bright;
+    p->r0 = St.bright;      // the marker pulses
     p->g0 = St.bright;
     p->b0 = St.bright;
     p->x0 = x - 4;
-    p->y0 = St.map_y - 4;
+    p->y0 = St.Map_pos_y - 4;
     p->x1 = x + 4;
-    p->y1 = St.map_y - 4;
+    p->y1 = St.Map_pos_y - 4;
     p->x2 = x - 4;
-    p->y2 = St.map_y + 4;
+    p->y2 = St.Map_pos_y + 4;
     p->x3 = x + 4;
-    p->y3 = St.map_y + 4;
+    p->y3 = St.Map_pos_y + 4;
+    // AddPrim links at the head of the entry, so what is queued first is drawn last, on top
     AddPrim(&G.Ot1[G.Cbuf_id][0], p);
+    // the two fixed sprites and the floor's; the first of each pair, whatever the display buffer
     for (i = 0; i < n + 2; i++)
     {
         AddPrim(&G.Ot1[G.Cbuf_id][0], sp);
@@ -751,34 +792,37 @@ SPRT* St_disp_sprt(UCHAR no)
     USHORT i;                       // sprite number in the group
     USHORT ofs;                     // sprite number inside the cursor piece tables
     INT num;                        // number of item slots
-    INT row;                        // rows already given to the extra sprites of the item list
+    INT row;                        // 8 pixel strips of the item list placed so far
 
     ofs = 0;
     row = 0;
     d = St_sprt_tbl[no].pData;
     p = St_sprt_tbl[no].pPrim;
-    if (G.Cbuf_id == 0)
+    if (G.Cbuf_id == 0)         // the second sprite of each pair
     {
         p++;
     }
+    // the cursor piece tables hold a set per kind of slot under the cursor (single, first half,
+    // second half): 8 records for the item cursor, 2 for the second one. Only X and Y are read
+    // from the chosen set. Groups 23 and 24 always use the first set
     if (no == 8 || no == 17)
     {
-        if (G.SaveData.Item_work[St.icursor].Size == 1)
+        if (G.SaveData.Item_work[St.Icursol_main].Size == 1)
         {
             ofs = 8;
         }
-        if (G.SaveData.Item_work[St.icursor].Size == 2)
+        if (G.SaveData.Item_work[St.Icursol_main].Size == 2)
         {
             ofs = 16;
         }
     }
     if (no == 9 || no == 18)
     {
-        if (G.SaveData.Item_work[St.icursor2].Size == 1)
+        if (G.SaveData.Item_work[St.Icursol_sub].Size == 1)
         {
             ofs = 2;
         }
-        if (G.SaveData.Item_work[St.icursor2].Size == 2)
+        if (G.SaveData.Item_work[St.Icursol_sub].Size == 2)
         {
             ofs = 4;
         }
@@ -787,65 +831,68 @@ SPRT* St_disp_sprt(UCHAR no)
     {
         switch (no)
         {
-        case 0:
+        case 0:     // frame: stays where St_init_sprt put it
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 1:
+        case 1:     // item list
+            // the list grows with the slot count: the records from 7 (10 slots) or 10 (8 slots)
+            // on, which have one Y in St_sprt_item_list, go 0, 8, 16, ... pixels below it
             if (St_item_num_max() == 10 && i >= 7)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + row * 8;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + row * 8;
                 row++;
             }
             else if (St_item_num_max() == 8 && i >= 10)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + row * 8;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + row * 8;
                 row++;
             }
             else
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y;
             }
+            // record 1, the bottom piece, moves down and takes the texture for the slot count
             num = St_item_num_max();
             if (num == 8 && i == 1)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + 32;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + 32;
                 p->u0 = d->U;
                 p->v0 = d->V + 16;
             }
             else if (num == 10 && i == 1)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + 56;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + 56;
                 p->u0 = d->U;
                 p->v0 = d->V + 32;
             }
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 2:
-            if (i != 0)
+        case 2:     // the player's condition
+            if (i != 0)     // the small sprite: pulses
             {
                 p->clut = St.clut[6];
-                p->x0 = d->X + St.list_x;
-                p->y0 = d->Y + St.list_y;
+                p->x0 = d->X + St.Status_pos_x;
+                p->y0 = d->Y + St.Status_pos_y;
                 p->r0 = St.bright;
                 p->g0 = St.bright;
                 p->b0 = St.bright;
             }
-            else
+            else            // by condition: a texture 16 lines further down and the next CLUT
             {
                 p->u0 = d->U;
                 p->v0 = d->V + Life_status_ck() * 16;
                 p->clut = St.clut[St_sprt_tbl[no].Clut + Life_status_ck()];
-                p->x0 = d->X + St.list_x;
-                p->y0 = d->Y + St.list_y;
+                p->x0 = d->X + St.Status_pos_x;
+                p->y0 = d->Y + St.Status_pos_y;
             }
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 3:
+        case 3:     // face panel; records 4 on also move by St.face_y
             if (i >= 4)
             {
                 p->x0 = d->X + St.menu_x;
@@ -858,15 +905,15 @@ SPRT* St_disp_sprt(UCHAR no)
             }
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 4:
+        case 4:     // wall: placed, never queued
             p->x0 = d->X + St.wall_x;
             p->y0 = d->Y + St.wall_y;
             break;
-        case 5:
+        case 5:     // menu cursor: sprite 0 on the command menu, sprite 1 on the item command window
             if (i == 0)
             {
-                p->x0 = St_cursor_pos[St.cursor].X + St.sel_x;
-                p->y0 = St_cursor_pos[St.cursor].Y + St.sel_y;
+                p->x0 = St_cursor_pos[St.Mcursol0].X + St.Menu0_pos_x;
+                p->y0 = St_cursor_pos[St.Mcursol0].Y + St.Menu0_pos_y;
                 if (St_cursor_on() == 1)
                 {
                     p->clut = St.clut[5];
@@ -877,16 +924,17 @@ SPRT* St_disp_sprt(UCHAR no)
             }
             else
             {
-                p->x0 = St_cursor_pos[St.cursor_sub].X + St.sub_x;
-                p->y0 = St_cursor_pos[St.cursor_sub].Y + St.sub_y;
+                p->x0 = St_cursor_pos[St.Mcursol1].X + St.Menu1_pos_x;
+                p->y0 = St_cursor_pos[St.Mcursol1].Y + St.Menu1_pos_y;
                 p->clut = St.clut[6];
             }
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 6:
+        case 6:     // command menu
+            // while the item cursor is on, the sprites other than number Mcursol0 are dimmed
             if (St_cursor_on() == 1)
             {
-                if (i == St.cursor)
+                if (i == St.Mcursol0)
                 {
                     p->r0 = 0x80;
                     p->g0 = 0x80;
@@ -905,18 +953,23 @@ SPRT* St_disp_sprt(UCHAR no)
                 p->g0 = 0x80;
                 p->b0 = 0x80;
             }
-            p->x0 = d->X + St.sel_x;
-            p->y0 = d->Y + St.sel_y;
-            if ((i == 9 && St.cursor == 1) || (i == 10 && St.cursor == 3))
+            p->x0 = d->X + St.Menu0_pos_x;
+            p->y0 = d->Y + St.Menu0_pos_y;
+            // sprite 9 or 10, a piece at one side, is left out while the cursor is on the entry
+            // of that side (1 left, 3 right)
+            if ((i == 9 && St.Mcursol0 == 1) || (i == 10 && St.Mcursol0 == 3))
             {
                 break;
             }
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 7:
+        case 7:     // item command window
+            // the picture of the top command (record 0) follows the selected item: a weapon (ids
+            // below 0x15), any other item, or the equipped slot. It is left as it is while an item
+            // is used or equipped (rtn[3] 5) and while the window slides out (6)
             if (i == 0 && St.rtn[3] != 5 && St.rtn[3] != 6)
             {
-                if (G.SaveData.Item_work[St.icursor].Id < 0x15)
+                if (G.SaveData.Item_work[St.Icursol_main].Id < 0x15)
                 {
                     p->u0 = 16;
                     p->v0 = 144;
@@ -926,35 +979,35 @@ SPRT* St_disp_sprt(UCHAR no)
                     p->u0 = 104;
                     p->v0 = 192;
                 }
-                if (St.icursor == St.equip_no)
+                if (St.Icursol_main == St.Equip_item_no)
                 {
                     p->u0 = 16;
                     p->v0 = 160;
                 }
             }
-            p->x0 = d->X + St.sub_x;
-            p->y0 = d->Y + St.sub_y;
+            p->x0 = d->X + St.Menu1_pos_x;
+            p->y0 = d->Y + St.Menu1_pos_y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 8:
-            p->x0 = St_item_pos[St.icursor][0] + St_cursor_ofs0[ofs].X + St.items_x;
-            p->y0 = St_item_pos[St.icursor][1] + St_cursor_ofs0[ofs].Y + St.items_y;
+        case 8:     // item cursor
+            p->x0 = St_item_pos[St.Icursol_main][0] + St_cursor_ofs0[ofs].X + St.Itemlist_pos_x;
+            p->y0 = St_item_pos[St.Icursol_main][1] + St_cursor_ofs0[ofs].Y + St.Itemlist_pos_y;
             if (St_cursor_on() == 1)
             {
                 AddPrim(&G.Ot1[G.Cbuf_id][0], p);
                 break;
             }
             break;
-        case 9:
+        case 9:     // second item cursor; St_mix_anime moves its two pieces with the St.ofs offsets
             if (i != 0)
             {
-                p->x0 = St_item_pos[St.icursor2][0] + St.ofs_x1 + St_cursor_ofs1[ofs].X + St.items_x;
-                p->y0 = St_item_pos[St.icursor2][1] + St.ofs_y1 + St_cursor_ofs1[ofs].Y + St.items_y;
+                p->x0 = St_item_pos[St.Icursol_sub][0] + St.ofs_x1 + St_cursor_ofs1[ofs].X + St.Itemlist_pos_x;
+                p->y0 = St_item_pos[St.Icursol_sub][1] + St.ofs_y1 + St_cursor_ofs1[ofs].Y + St.Itemlist_pos_y;
             }
             else
             {
-                p->x0 = St_item_pos[St.icursor2][0] + St.ofs_x0 + St_cursor_ofs1[ofs].X + St.items_x;
-                p->y0 = St_item_pos[St.icursor2][1] + St.ofs_y0 + St_cursor_ofs1[ofs].Y + St.items_y;
+                p->x0 = St_item_pos[St.Icursol_sub][0] + St.ofs_x0 + St_cursor_ofs1[ofs].X + St.Itemlist_pos_x;
+                p->y0 = St_item_pos[St.Icursol_sub][1] + St.ofs_y0 + St_cursor_ofs1[ofs].Y + St.Itemlist_pos_y;
             }
             if (St_cursor_on() == 1)
             {
@@ -962,59 +1015,59 @@ SPRT* St_disp_sprt(UCHAR no)
                 break;
             }
             break;
-        case 10:
-            p->x0 = d->X + St.list_x;
-            p->y0 = d->Y + St.list_y;
+        case 10:    // life gauge panel
+            p->x0 = d->X + St.Status_pos_x;
+            p->y0 = d->Y + St.Status_pos_y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 11:
+        case 11:    // only while the map opened from the item screen is shown
             if (St.rtn[1] == 0 && St.rtn[2] == 1 && St.rtn[3] == 1)
             {
                 AddPrim(&G.Ot1[G.Cbuf_id][0], p);
                 break;
             }
             break;
-        case 12:
+        case 12:    // map screen: frame
             p->x0 = d->X;
             p->y0 = d->Y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 13:
+        case 13:    // item list, laid out as group 1
             if (St_item_num_max() == 10 && i >= 7)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + row * 8;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + row * 8;
                 row++;
             }
             else if (St_item_num_max() == 8 && i >= 10)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + row * 8;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + row * 8;
                 row++;
             }
             else
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y;
             }
             num = St_item_num_max();
             if (num == 8 && i == 1)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + 32;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + 32;
                 p->u0 = d->U;
                 p->v0 = d->V + 16;
             }
             else if (num == 10 && i == 1)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + 56;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + 56;
                 p->u0 = d->U;
                 p->v0 = d->V + 32;
             }
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 14:
+        case 14:    // map cursor
             if (St_cursor_on() == 1)
             {
                 p->x0 = d->X + St.map_cx;
@@ -1023,80 +1076,80 @@ SPRT* St_disp_sprt(UCHAR no)
                 break;
             }
             break;
-        case 15:
-            p->x0 = St_cursor_pos[St.cursor].X + St.sel_x;
-            p->y0 = St_cursor_pos[St.cursor].Y + St.sel_y;
+        case 15:    // menu cursor
+            p->x0 = St_cursor_pos[St.Mcursol0].X + St.Menu0_pos_x;
+            p->y0 = St_cursor_pos[St.Mcursol0].Y + St.Menu0_pos_y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 16:
-            p->x0 = d->X + St.sel_x;
-            p->y0 = d->Y + St.sel_y;
+        case 16:    // command menu
+            p->x0 = d->X + St.Menu0_pos_x;
+            p->y0 = d->Y + St.Menu0_pos_y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 17:
-            p->x0 = St_item_pos[St.icursor][0] + St_cursor_ofs0[ofs].X + St.items_x;
-            p->y0 = St_item_pos[St.icursor][1] + St_cursor_ofs0[ofs].Y + St.items_y;
+        case 17:    // item cursor, queued whether or not St.cursor_on is set
+            p->x0 = St_item_pos[St.Icursol_main][0] + St_cursor_ofs0[ofs].X + St.Itemlist_pos_x;
+            p->y0 = St_item_pos[St.Icursol_main][1] + St_cursor_ofs0[ofs].Y + St.Itemlist_pos_y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 19:
+        case 19:    // unused map hint screen: frame
             p->x0 = d->X;
             p->y0 = d->Y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 20:
+        case 20:    // item list, laid out as group 1
             if (St_item_num_max() == 10 && i >= 7)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + row * 8;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + row * 8;
                 row++;
             }
             else if (St_item_num_max() == 8 && i >= 10)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + row * 8;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + row * 8;
                 row++;
             }
             else
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y;
             }
             num = St_item_num_max();
             if (num == 8 && i == 1)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + 32;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + 32;
                 p->u0 = d->U;
                 p->v0 = d->V + 16;
             }
             else if (num == 10 && i == 1)
             {
-                p->x0 = d->X + St.items_x;
-                p->y0 = d->Y + St.items_y + 56;
+                p->x0 = d->X + St.Itemlist_pos_x;
+                p->y0 = d->Y + St.Itemlist_pos_y + 56;
                 p->u0 = d->U;
                 p->v0 = d->V + 32;
             }
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 21:
-            p->x0 = St_cursor_pos[St.cursor].X + St.sel_x;
-            p->y0 = St_cursor_pos[St.cursor].Y + St.sel_y;
+        case 21:    // menu cursor
+            p->x0 = St_cursor_pos[St.Mcursol0].X + St.Menu0_pos_x;
+            p->y0 = St_cursor_pos[St.Mcursol0].Y + St.Menu0_pos_y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 22:
-            p->x0 = d->X + St.sel_x;
-            p->y0 = d->Y + St.sel_y;
+        case 22:    // command menu
+            p->x0 = d->X + St.Menu0_pos_x;
+            p->y0 = d->Y + St.Menu0_pos_y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 23:
-            p->x0 = St_item_pos[St.icursor][0] + St_cursor_ofs0[ofs].X + St.items_x;
-            p->y0 = St_item_pos[St.icursor][1] + St_cursor_ofs0[ofs].Y + St.items_y;
+        case 23:    // item cursor
+            p->x0 = St_item_pos[St.Icursol_main][0] + St_cursor_ofs0[ofs].X + St.Itemlist_pos_x;
+            p->y0 = St_item_pos[St.Icursol_main][1] + St_cursor_ofs0[ofs].Y + St.Itemlist_pos_y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
-        case 18:
+        case 18:    // second item cursor of the map screen and the unused map hint screen
         case 24:
-            p->x0 = St_item_pos[St.icursor2][0] + St_cursor_ofs1[ofs].X + St.items_x;
-            p->y0 = St_item_pos[St.icursor2][1] + St_cursor_ofs1[ofs].Y + St.items_y;
+            p->x0 = St_item_pos[St.Icursol_sub][0] + St_cursor_ofs1[ofs].X + St.Itemlist_pos_x;
+            p->y0 = St_item_pos[St.Icursol_sub][1] + St_cursor_ofs1[ofs].Y + St.Itemlist_pos_y;
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             break;
         default:
@@ -1113,8 +1166,8 @@ SPRT* St_disp_slot(UCHAR no, SPRT* p)
 {
     if (no < G.SaveData.Max_item_num)
     {
-        p->x0 = St_item_pos[no][0] + St.items_x;
-        p->y0 = St_item_pos[no][1] + St.items_y;
+        p->x0 = St_item_pos[no][0] + St.Itemlist_pos_x;
+        p->y0 = St_item_pos[no][1] + St.Itemlist_pos_y;
         AddPrim(&G.Ot1[G.Cbuf_id][0], p);
     }
     return p + 2;
@@ -1122,70 +1175,71 @@ SPRT* St_disp_slot(UCHAR no, SPRT* p)
 
 VOID St_move_cursor(VOID)
 {
+    // bit 31 is SYS_PAD_REPEAT. The slots are in two columns, even numbers left and odd right
     if ((LONG)G.System_flg < 0)
     {
-        if ((G.Padd1 & PAD_RIGHT) && St.icursor < G.SaveData.Max_item_num - 1)
+        if ((G.Padd1 & PAD_RIGHT) && St.Icursol_main < G.SaveData.Max_item_num - 1)
         {
-            if (!(St.icursor % 2))
+            if (!(St.Icursol_main % 2))
             {
-                St.icursor++;
+                St.Icursol_main++;
             }
         }
-        else if ((G.Padd1 & PAD_LEFT) && St.icursor != 0)
+        else if ((G.Padd1 & PAD_LEFT) && St.Icursol_main != 0)
         {
-            if (St.icursor % 2)
+            if (St.Icursol_main % 2)
             {
-                St.icursor--;
+                St.Icursol_main--;
             }
         }
         else if (G.Padd1 & PAD_DOWN)
         {
-            if (G.SaveData.Max_item_num - 2 != St.icursor && G.SaveData.Max_item_num - 1 != St.icursor)
+            if (G.SaveData.Max_item_num - 2 != St.Icursol_main && G.SaveData.Max_item_num - 1 != St.Icursol_main)
             {
-                St.icursor += 2;
+                St.Icursol_main += 2;
             }
         }
         else if (G.Padd1 & PAD_UP)
         {
-            if (St.icursor >= 2)
+            if (St.Icursol_main >= 2)
             {
-                St.icursor -= 2;
+                St.Icursol_main -= 2;
             }
         }
     }
-    St.icursor2 = St.icursor;
+    St.Icursol_sub = St.Icursol_main;
 }
 
 VOID St_move_cursor2(VOID)
 {
-    if ((LONG)G.System_flg < 0)
+    if ((LONG)G.System_flg < 0)     // SYS_PAD_REPEAT; the columns as in St_move_cursor
     {
-        if ((G.Padd1 & PAD_RIGHT) && St.icursor2 < G.SaveData.Max_item_num - 1)
+        if ((G.Padd1 & PAD_RIGHT) && St.Icursol_sub < G.SaveData.Max_item_num - 1)
         {
-            if (!(St.icursor2 % 2))
+            if (!(St.Icursol_sub % 2))
             {
-                St.icursor2++;
+                St.Icursol_sub++;
             }
         }
-        else if ((G.Padd1 & PAD_LEFT) && St.icursor2 != 0)
+        else if ((G.Padd1 & PAD_LEFT) && St.Icursol_sub != 0)
         {
-            if (St.icursor2 % 2)
+            if (St.Icursol_sub % 2)
             {
-                St.icursor2--;
+                St.Icursol_sub--;
             }
         }
         else if (G.Padd1 & PAD_DOWN)
         {
-            if (G.SaveData.Max_item_num - 2 != St.icursor2 && G.SaveData.Max_item_num - 1 != St.icursor2)
+            if (G.SaveData.Max_item_num - 2 != St.Icursol_sub && G.SaveData.Max_item_num - 1 != St.Icursol_sub)
             {
-                St.icursor2 += 2;
+                St.Icursol_sub += 2;
             }
         }
         else if (G.Padd1 & PAD_UP)
         {
-            if (St.icursor2 >= 2)
+            if (St.Icursol_sub >= 2)
             {
-                St.icursor2 -= 2;
+                St.Icursol_sub -= 2;
             }
         }
     }
@@ -1194,22 +1248,25 @@ VOID St_move_cursor2(VOID)
 LINE_F2* St_disp_ecg(UCHAR no, LINE_F2* p)
 {
     SHORT* wave;                    // wave of this condition: y and height pairs
-    USHORT i;                       // line number
-    INT fade;                       // amount the colour fades along the wave
+    USHORT i;                       // line number, 0 at the leading edge
+    INT fade;                       // amount taken from the fading colour channels
 
     wave = St_ecg_wave_tbl[no];
     if (G.Cbuf_id == 0)
     {
         p++;
     }
-    if (St.ecg_cnt2 < 128)
+    // the wave's leading edge steps from 32 to 128, then starts again
+    if (St.Ecg_x < 128)
     {
-        St.ecg_cnt2++;
+        St.Ecg_x++;
     }
     else
     {
-        St.ecg_cnt2 = 32;
+        St.Ecg_x = 32;
     }
+    // bright is a triangle wave of 64 calls: up from 0 to 128 by 4, then down. It is signed, so
+    // 128 reads as -128 there, and as 128 once stored in a primitive's colour byte
     if (St.bright_cnt++ < 32)
     {
         St.bright += 4;
@@ -1222,89 +1279,93 @@ LINE_F2* St_disp_ecg(UCHAR no, LINE_F2* p)
     {
         St.bright_cnt = 0;
     }
+    // the wave: 32 vertical lines behind the leading edge, one per column. The channels that bits
+    // 0-2 of the colour's fourth byte select (r, g, b) lose 8 per line; one that goes below 0
+    // wraps round
     for (i = 0; i < 32; i++)
     {
         fade = i * 8;
         p->r0 = St_ecg_color_tbl[no][0] - (St_ecg_color_tbl[no][3] & 1) * fade;
         p->g0 = St_ecg_color_tbl[no][1] - ((St_ecg_color_tbl[no][3] >> 1) & 1) * fade;
         p->b0 = St_ecg_color_tbl[no][2] - ((St_ecg_color_tbl[no][3] >> 2) & 1) * fade;
-        if ((ULONG)(St.ecg_cnt2 - i - 32) >= 77)
+        // line i shows wave entry Ecg_x - i; only entries 32 to 108 are drawn
+        if ((ULONG)(St.Ecg_x - i - 32) >= 77)
         {
             p += 2;
         }
         else
         {
-            p->x0 = St.ecg_cnt2 - (i + 1) - 18 + St.list_x;
-            p->y0 = wave[(St.ecg_cnt2 - i) * 2] + St.list_y;
+            p->x0 = St.Ecg_x - (i + 1) - 18 + St.Status_pos_x;
+            p->y0 = wave[(St.Ecg_x - i) * 2] + St.Status_pos_y;
             p->x1 = p->x0;
-            p->y1 = p->y0 + wave[(St.ecg_cnt2 - i) * 2 + 1];
+            p->y1 = p->y0 + wave[(St.Ecg_x - i) * 2 + 1];
             AddPrim(&G.Ot1[G.Cbuf_id][0], p);
             p += 2;
         }
     }
-    switch (St.ecg_mode)
+    switch (St.Recover_type)
     {
     case 0:
         p += 32;
         break;
-    case 1:
+    case 1:     // a band of green vertical lines moves right, 3 per call, brightest in front
         for (i = 0; i < 32; i++)
         {
             p->r0 = 16;
             p->g0 = ~(i * 8);
             p->b0 = 16;
-            if ((ULONG)(St.ecg_cnt - i - 31) >= 78)
+            if ((ULONG)(St.Heal_x - i - 31) >= 78)
             {
                 p += 2;
             }
             else
             {
-                p->x0 = St.ecg_cnt - (i + 1) - 18 + St.list_x;
-                p->y0 = St.list_y + 34;
+                p->x0 = St.Heal_x - (i + 1) - 18 + St.Status_pos_x;
+                p->y0 = St.Status_pos_y + 34;
                 p->x1 = p->x0;
-                p->y1 = St.list_y + 70;
+                p->y1 = St.Status_pos_y + 70;
                 AddPrim(&G.Ot1[G.Cbuf_id][0], p);
                 p += 2;
             }
         }
-        if (St.ecg_cnt < 128)
+        if (St.Heal_x < 128)
         {
-            St.ecg_cnt += 3;
+            St.Heal_x += 3;
         }
         else
         {
-            St.ecg_mode = 0;
-            St.ecg_cnt = 32;
+            St.Recover_type = 0;
+            St.Heal_x = 32;
         }
         break;
-    case 2:
+    case 2:     // a band of blue horizontal lines moves up, 2 per call, brightest in front
         for (i = 0; i < 32; i++)
         {
             p->r0 = 16;
             p->g0 = 16;
             p->b0 = i * 8;
-            if ((ULONG)(St.scan_y - i - 34) >= 37)
+            if ((ULONG)(St.Cure_y - i - 34) >= 37)
             {
                 p += 2;
             }
             else
             {
-                p->x0 = St.list_x + 12;
-                p->y0 = St.list_y + St.scan_y - i;
+                p->x0 = St.Status_pos_x + 12;
+                p->y0 = St.Status_pos_y + St.Cure_y - i;
                 p->x1 = p->x0 + 77;
-                p->y1 = St.list_y + St.scan_y - i;
+                p->y1 = St.Status_pos_y + St.Cure_y - i;
                 AddPrim(&G.Ot1[G.Cbuf_id][0], p);
                 p += 2;
             }
         }
-        if (St.scan_y > 34)
+        if (St.Cure_y > 34)
         {
-            St.scan_y -= 2;
+            St.Cure_y -= 2;
         }
         else
         {
-            St.ecg_mode = 0;
-            St.scan_y = 106;
+            St.Recover_type = 0;
+            St.Cure_y = 106;
         }
         break;
     }
@@ -1339,6 +1400,8 @@ SPRT* St_disp_num(SPRT* p, UCHAR no, UCHAR color, UCHAR type)
         num[2] = G.SaveData.Item_work[no].Num / 100;
         num[1] = G.SaveData.Item_work[no].Num % 100 / 10;
         num[0] = G.SaveData.Item_work[no].Num % 100 % 10;
+        // hundreds first. Leading zeros take no space, so the count is left aligned; every digit
+        // uses up its pair of sprites, drawn or not
         do
         {
             i--;
@@ -1346,16 +1409,17 @@ SPRT* St_disp_num(SPRT* p, UCHAR no, UCHAR color, UCHAR type)
             {
                 if (type == 0)
                 {
-                    p->x0 = x + (St_item_pos[no][0] + St.items_x);
-                    p->y0 = St_item_pos[no][1] + St.items_y + 20;
+                    p->x0 = x + (St_item_pos[no][0] + St.Itemlist_pos_x);
+                    p->y0 = St_item_pos[no][1] + St.Itemlist_pos_y + 20;
                 }
                 else
                 {
-                    if (St.equip_no == 0x80)
+                    if (St.Equip_item_no == 0x80)
                     {
                         goto next;
                     }
-                    if (G.SaveData.Item_work[St.equip_no].Size == 2)
+                    // equipped by its second half: St.equip_x is that half's picture
+                    if (G.SaveData.Item_work[St.Equip_item_no].Size == 2)
                     {
                         p->x0 = x + St.equip_x - 40;
                         p->y0 = St.equip_y + 20;
@@ -1389,9 +1453,11 @@ SPRT* St_disp_num(SPRT* p, UCHAR no, UCHAR color, UCHAR type)
 VOID Pix_trans(USHORT set_no, USHORT type, ULONG* addr)
 {
     RECT rect[3];                   // VRAM rectangle of the cell
-    USHORT col;                     // the cell's column offset
+    USHORT col;                     // the cell's u: 0, 40 or 80 pixels
     USHORT row;                     // the cell's row
 
+    // the cells are three to a row in the 8-bit page at VRAM (640, 256). Two pixels share a VRAM
+    // halfword: a cell is 20 wide, and x = (col - 128) / 2 + 704, which is 640 + col / 2
     switch (type)
     {
     case 0:
@@ -1420,13 +1486,14 @@ VOID Pix_trans(USHORT set_no, USHORT type, ULONG* addr)
 VOID Pix_move(UCHAR base, USHORT object)
 {
     RECT rect[3];                   // VRAM rectangle of the source cell
-    USHORT col;                     // source column offset
+    USHORT col;                     // source u
     USHORT row;                     // source row
-    USHORT dcol;                    // destination column offset
+    USHORT dcol;                    // destination u
     USHORT drow;                    // destination row
     USHORT dx;                      // destination x
     USHORT dy;                      // destination y
 
+    // cell positions as in Pix_trans
     rect[0].w = 20;
     rect[0].h = 30;
     dcol = (ULONG)object % 3 * 40;
@@ -1444,9 +1511,10 @@ VOID Pix_move(UCHAR base, USHORT object)
 VOID Pix_clear(USHORT set_no)
 {
     RECT rect[2];                   // VRAM rectangle of the empty cell
-    USHORT col;                     // the cell's column offset
+    USHORT col;                     // the cell's u
     USHORT row;                     // the cell's row
 
+    // the source is cell 11, the last of the fourth row
     rect[0].x = 0x2A8;
     rect[0].y = 0x15A;
     rect[0].w = 20;

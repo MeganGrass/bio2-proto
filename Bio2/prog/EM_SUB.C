@@ -34,10 +34,13 @@ INT Direction_ck(SHORT Hontai_x, SHORT Hontai_z, SHORT Target_x, SHORT Target_z)
     XX = Target_x - Hontai_x;
     ZZ = Target_z - Hontai_z;
 
+    // headings turn from +x toward -z. This is the result when the x difference is 0
     Kakudo = (0 < ZZ) ? 0xC00 : 0x400;
 
     if (XX)
     {
+        // catan takes the tangent with 4096 = 1.0 and covers only half a turn, so the sign
+        // of the x difference selects the half; the angle is negated because +z is 0xC00
         Kakudo = catan((ZZ << 12) / XX);
         return (((XX < 0) ? 0x800 : 0x1000) - Kakudo) & 0xFFF;
     }
@@ -47,6 +50,8 @@ INT Direction_ck(SHORT Hontai_x, SHORT Hontai_z, SHORT Target_x, SHORT Target_z)
 
 INT Cdir_ck(ENEMY_WORK* pT)
 {
+    // adding a quarter turn moves the range [-0x400, 0x400) to [0, 0x800), so that one
+    // unsigned comparison tests both ends; the functions below use the same form
     return (((pT->Cdir_y - G.pEm->Cdir_y) + 0x400) & 0xFFF) < 0x800;
 }
 
@@ -96,6 +101,9 @@ VOID Goto00(VECTOR* pPos, SHORT Add_dir)
         Dir = (Dir + 0x800) & 0xFFF;
     }
 
+    // within Add_dir of the target: take its direction. Otherwise Sa modulo one turn is the
+    // remaining angle plus Add_dir; up to half a turn the net change is +Add_dir, above it
+    // -Add_dir
     Sa = Add_dir + (Dir - G.pEm->Cdir_y);
     if ((Sa & 0xFFF) < Add_dir * 2)
     {
@@ -173,6 +181,7 @@ VOID Goto00_xz(SHORT x, SHORT z, SHORT Add_dir)
         Dir = (Dir + 0x800) & 0xFFF;
     }
 
+    // the same steering as in Goto00
     Sa = Add_dir + (Dir - G.pEm->Cdir_y);
     if ((Sa & 0xFFF) < Add_dir * 2)
     {
@@ -222,6 +231,7 @@ VOID Set_base_pos(ENEMY_WORK* pEm)
     m = GsIDMATRIX;
     RotMatrixY(G.pEm->Cdir_y, pM);
     ApplyMatrixSV(pM, pSv, pSv);
+    // position = base + turned null point (Null_pos_set), solved for the base
     G.pEm->Base_pos_x = (USHORT)G.pEm->Pos_x - sv.vx;
     G.pEm->Base_pos_z = (USHORT)G.pEm->Pos_z - sv.vz;
     pEm->Base_pos_x = G.pEm->Base_pos_x;
@@ -255,10 +265,15 @@ VOID get_null_pos(ENEMY_WORK* pEm, UCHAR* Kan, ULONG* Seq, SVECTOR* pSv)
 
     pEm = G.pEm;
     Mask = 0xFFFF0000;
+    // the motion data layout is described at KAN_HEAD (JOINT.H). The high half of the skeleton
+    // header's first word is Data_ofs, the frame records; that of a sequence entry is the
+    // offset of the motion's frame words
     Bone_adr = Kan + ((*(ULONG*)Kan & Mask) >> 16);
     pSeq_ptr = Seq + pEm->Move_no;
     pSeq_ptr = (ULONG*)((UCHAR*)Seq + ((*pSeq_ptr & Mask) >> 16)) + pEm->Move_cnt;
     Ws = ((ULONG*)Kan)[1] >> 16;    // frame record size in bytes
+    // a frame record starts with the first part's position and then the null point, 3 SHORTs
+    // each, so the null point's x and z are SHORTs 3 and 5
     if (!(*pSeq_ptr & 0x8000))
     {
         Bone_adr += (Ws >> 2) * (*pSeq_ptr & 0xFFF) * 4;
@@ -284,6 +299,7 @@ INT Rnd(VOID)
     ULONG* p = &G.Random;           // the random state
 
     Work.l = *p;
+    // bits 7-14 of the old state are added to its low byte and become its high byte
     Work.hi.low += (c = (Work.l >> 7) & 0xFF);
     Work.hi.h = c;
     *p = Work.l;
@@ -296,6 +312,7 @@ VOID Kage_work_set(SHORT Off_x, SHORT Off_z, SHORT Half_x, SHORT Half_z, KAGE_WO
     *(ULONG*)&pK->Prim[0].r0 = Color;
     SetPolyFT4(&pK->Prim[0]);
     SetSemiTrans(&pK->Prim[0], 1);
+    // an 8-bit texture page, blend rate 2: background - quad
     pK->Prim[0].tpage = GetTPage(1, 2, (G.Player.Tpage - 0xF) * 0x40, 0x100);
     pK->Prim[0].clut = GetClut(0, G.Player.Clut + 0x1E1);
     pK->Prim[0].u0 = 0x2C;
@@ -338,6 +355,8 @@ VOID MulKage(KAGE_WORK* pK, INT Ground)
     SetRotMatrix(&Mat);
     SetTransMatrix(&Mat);
 
+    // the corners (-x, +z), (+x, +z), (-x, -z), (+x, -z). The negative edges are at
+    // -(half size + 2), because ~v is -v - 1
     Hx = pK->Half_x;
     setVector(&Sv0, ~Hx - 1, 0, pK->Half_z);
     Sv1 = Sv0;
@@ -387,6 +406,9 @@ VOID Rbj_set(VOID)
     Em_no = 0;
     if (pRbj != 0)
     {
+        // the data starts with the offset of a table and the number of records. The table
+        // has two offsets per record, all from the start of the data: one to a mask word
+        // followed by skeleton data, and one to the sequence data
         Rec_cnt = (UCHAR)pRbj[1];
         pKan_ofs = (LONG*)((UCHAR*)pRbj + pRbj[0]);
         pSeq_ofs = pKan_ofs + 1;
@@ -420,7 +442,7 @@ VOID Rot_neck_em(VOID)
 {
     SVECTOR Rot;                    // rotation toward the target
     PARTS_W* p;                     // neck part of G.pEm
-    SHORT Dy;                       // turn per call
+    SHORT Dy;                       // turn per call, about y and then about z
     INT Dz;                         // turn wanted about Y, relative to the heading
     SHORT Chk;                      // remaining angle plus the step
     SHORT Lim;                      // largest turn
@@ -438,6 +460,7 @@ VOID Rot_neck_em(VOID)
         Rot.vz = 0;
     }
 
+    // yaw: limit the wanted heading to within L_rot_y of the work's heading
     Dy = p->Free.Neck.Add_dir_y;
     Lim = p->Free.Neck.L_rot_y;
     Dz = Rot.vy - G.pEm->Cdir_y;
@@ -453,6 +476,8 @@ VOID Rot_neck_em(VOID)
         }
     }
 
+    // N_rot_y is the turn kept from call to call, added to the motion's angle. Move it one
+    // step toward the wanted heading, or set it exactly when that is within a step
     Chk = (Dy + (Rot.vy - (G.pEm->Cdir_y + p->Cdir.vy + p->Free.Neck.N_rot_y))) & 0xFFF;
     p->Free.Neck.N_rot_y -= Dy;
     if (!(Chk & 0x800))
@@ -464,6 +489,8 @@ VOID Rot_neck_em(VOID)
         p->Free.Neck.N_rot_y = Rot.vy - (G.pEm->Cdir_y + p->Cdir.vy);
     }
 
+    // pitch, about z: the same with Add_dir_z, L_rot_z and N_rot_z; the wanted angle is not
+    // relative to the heading
     Dy = p->Free.Neck.Add_dir_z;
     p->Cdir.vy += p->Free.Neck.N_rot_y;
 
@@ -492,6 +519,7 @@ VOID Rot_neck_em(VOID)
     }
     p->Cdir.vz += p->Free.Neck.N_rot_z;
 
+    // the added turns go into the matrix only; Cdir gets the motion's angles back
     RotMatrix(&p->Cdir, &p->M);
     p->Cdir.vy -= p->Free.Neck.N_rot_y;
     p->Cdir.vz -= p->Free.Neck.N_rot_z;

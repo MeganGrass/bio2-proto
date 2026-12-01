@@ -15,26 +15,30 @@
 #include "ROOM.H"
 
 // globals
-extern MATRIX Shitai_light_mat;     // light direction matrix
-extern MATRIX Shitai_color_mat;     // light colour matrix
-extern MATRIX GsWSMATRIX;           // world-to-screen matrix of the current cut
+extern MATRIX Shitai_light_mat;     // light direction matrix of the lit models, a light per row
+extern MATRIX Shitai_color_mat;     // light colour matrix, a light per column
+extern MATRIX GsWSMATRIX;           // world-to-screen matrix, set by Set_view
 
 // prototypes
 
 /*
-    builds in GsWSMATRIX the world-to-screen matrix of a view from pCut->View_p
-    toward pCut->View_r
+    builds in GsWSMATRIX the world-to-screen matrix of a camera at pCut->View_p
+    looking toward pCut->View_r (y down, without roll). The two points must
+    differ. The projection distance (ViewR) is not set here
  */
 VOID Set_view(RCUT* pCut);
 
 /*
-    sets the three lights and the ambient colour of the current cut for an object at pV
+    sets up the three lights of the current cut for an object at pV, in the two
+    light matrices, and loads the cut's ambient colour as the GTE's back colour.
+    The caller loads the matrices
  */
 VOID Set_light(VECTOR* pV);
 
 /*
-    stores light No: its direction in the light matrix and its colour in the colour
-    matrix
+    stores light No: pLig, the way the light travels (any length), goes into row
+    No of the light matrix, normalised, reversed and scaled by the cut's Mag;
+    pRgb goes into column No of the colour matrix, times 16
  */
 VOID Set_Light_data(ULONG No, VECTOR* pLig, UCHAR* pRgb);
 

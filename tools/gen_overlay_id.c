@@ -10,16 +10,16 @@
 
 /*
     Writes one NAME_id.s stub per overlay, each a single word holding the overlay file's ID, the u32 that every
-    overlay BIN starts with. ASPSX assembles each into NAMEID.OBJ: the linker runs under DOSBox and takes only 8.3
-    names, and STAGE1_id.OBJ is too long. makefile.link places the section .id_NAME and that object first in the
-    overlay's group.
+    overlay BIN starts with. The makefile has ASPSX assemble each into NAMEID.OBJ: the linker runs under DOSBox and
+    takes only 8.3 names, and STAGE1_id.OBJ is too long. makefile.link places the section .id_NAME and that object
+    first in the overlay's group.
 
     ENTRIES lists each overlay and its ID, and is where the IDs are defined.
 
     The stubs go into the output directory: argv[1], else the OUT environment variable, else OBJ\PSX. Missing
     directories are created, parents first.
 
-    usage: gen_overlay_id [OUTDIR]   (run from the project root, like the Makefile does)
+    usage: gen_overlay_id [OUTDIR]   (run from the project root, like the makefile does)
 */
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,8 +28,8 @@
 
 typedef struct
 {
-    const char* name;
-    unsigned int id;
+    const char* name;               /* the overlay: NAME.BIN */
+    unsigned int id;                /* the word that its file starts with */
 } ENTRY;
 
 static const ENTRY ENTRIES[] =
@@ -86,6 +86,7 @@ int main(int argc, char** argv)
             fprintf(stderr, "gen_overlay_id: cannot write %s\n", path);
             return 1;
         }
+        /* CR LF line ends: ASPSX rejects a bare LF */
         fprintf(o, "\t.section\t.id_%s\r\n", ENTRIES[i].name);
         fprintf(o, "\t.globl\t%s_id\r\n", ENTRIES[i].name);
         fprintf(o, "%s_id:\r\n", ENTRIES[i].name);

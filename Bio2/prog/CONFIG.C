@@ -24,8 +24,10 @@
 
 // globals without an initialiser
 CONFIG_WORK* pCfg_scr_work; // the option screen's work
+UCHAR Cfg_unk_7[4];         // unknown; no code names it
 
-// pad bits of buttons 0-15; by action - 2, entries 12-23 are those of actions 14-25
+// pad bits (PAD_*, CONTROLLER.H). Entries 0-11 are those of buttons 0-11. Read by action - 2,
+// entries 12-23 are those of actions 14-25. The buttons and actions are listed in CONFIG.H
 USHORT Cfg_pad_data[24] =
 {
     0x0001,    // 0 //
@@ -54,7 +56,7 @@ USHORT Cfg_pad_data[24] =
     0x0002     // 23 //
 };
 
-// Print8 strings of the actions 18 and up
+// Print8 strings of actions 18 to 25 (the buttons L1 to R2 of the list in CONFIG.H)
 UCHAR* Cfg_str_tbl[8] =
 {
     (UCHAR*)")",    // 0 //
@@ -67,7 +69,8 @@ UCHAR* Cfg_str_tbl[8] =
     (UCHAR*)"("     // 7 //
 };
 
-// the three preset assignments: action of each button
+// the three preset assignments, in the form of Cfg_key. The game keys of preset n itself come
+// from Key_type entry n (PAD.C)
 UCHAR Cfg_type_tbl[3][16] =
 {
     { 0x07, 0x07, 0x00, 0x03, 0x02, 0x01, 0x07, 0x06, 0x07, 0x04, 0x07, 0x05, 0x0E, 0x0F, 0x15, 0x17 },    // 0 //
@@ -75,7 +78,8 @@ UCHAR Cfg_type_tbl[3][16] =
     { 0x07, 0x03, 0x00, 0x07, 0x07, 0x01, 0x06, 0x02, 0x07, 0x07, 0x04, 0x05, 0x0E, 0x0F, 0x16, 0x17 }     // 2 //
 };
 
-// action of each button
+// the assignment being edited (CONFIG.H); it starts as preset 0. No code rebuilds it from
+// G.SaveData, so loading a save leaves it as it was
 UCHAR Cfg_key[16] =
 {
     0x07,    // 0 //
@@ -121,7 +125,8 @@ UCHAR Cfg_name_ofs[20] =
     0x00     // 19 //
 };
 
-// cursor stops of the 16 buttons
+// cursor stops of the 16 entries of Cfg_key on the key list: buttons 0-5 on the left and 6-11 on
+// the right, each six laid out in rows, and the four keys below them
 CFG_POS Cfg_key_pos[16] =
 {
     {  31,  52 },    // 0 //
@@ -229,15 +234,18 @@ VOID Config_init(VOID)
     ULONG i;                        // packet index
 
     pCfg_scr_work->Rtn_no++;
-    Task_suspend(0);
+    Task_suspend(0);    // the task that opened the screen waits until Config_exit
     Cd_read(CONFIG_TIM, CNF_TIM_ADDR, 0, "Config.tim");
-    *(USHORT*)&G.Ctpage = 0x15;
+    *(USHORT*)&G.Ctpage = 0x15;    // Ctpage = texture page 21, at VRAM (320, 256); CLUT row 0
     Mapping_tim(CNF_TIM_ADDR);
+    // C_back.tim stays in the buffer that Bg_image_load draws from; 1: skip its TIM header
     Bg_image_set(0x140, 0xF0, 1);
     Cd_read(C_BACK2_TIM, CNF_TIM_ADDR, 0, "C_back.tim");
+    // 8-bit texture page (320, 256), semi-transparency rate 0 (half and half)
     SetDrawMode(&pCfg_scr_work->Mode[0][0], 0, 0, GetTPage(1, 0, 0x140, 0x100), 0);
     pCfg_scr_work->Mode[1][0] = pCfg_scr_work->Mode[0][1] = pCfg_scr_work->Mode[1][1] = pCfg_scr_work->Mode[0][0];
 
+    // the cursor tiles: blue bar, yellow key list bar, blue list cursor
     SetTile(&pCfg_scr_work->Cur[0][0]);
     pCfg_scr_work->Cur[0][0].r0 = 0;
     pCfg_scr_work->Cur[0][0].g0 = 0;
@@ -259,6 +267,7 @@ VOID Config_init(VOID)
     setSemiTrans(&pCfg_scr_work->Cur[0][2], 1);
     pCfg_scr_work->Cur[1][2] = pCfg_scr_work->Cur[0][2];
 
+    // black and semi-transparent: what is behind them is shown at half brightness
     for (i = 0; i < 4; i++)
     {
         SetTile(&pCfg_scr_work->Back[0][i]);
@@ -280,6 +289,7 @@ VOID Config_init(VOID)
         pCfg_scr_work->Sprt[1][i] = pCfg_scr_work->Sprt[0][i];
     }
 
+    // fade in from black (subtractive); the step sets the start level, so 0x2200 is not used
     Fade_set(0x200, -6144, 7, 3);
     Fade_adjust(0, 0x2200, 0x101010, 0);
 }
@@ -293,7 +303,7 @@ VOID Config_main(VOID)
 
 VOID Config_exit(VOID)
 {
-    ULONG i;                        // button number
+    ULONG i;                        // entry of Cfg_key
 
     Fade_set(0x200, 6144, 7, 3);
     Fade_adjust(0, 0x200, 0x101010, 0);
@@ -304,10 +314,13 @@ VOID Config_exit(VOID)
         Config_key_trans();
         Task_sleep(1);
     }
-    Fade_set(0x200, 0, 7, 0);
+    Fade_set(0x200, 0, 7, 0);    // hold the screen black
     Fade_adjust(0, 0x7FFF, 0xFFFFFF, 0);
     Task_sleep(1);
 
+    // Pad_conv is indexed by game key bit (KEY_*, CONTROLLER.H). Each action of buttons 0-11
+    // gives its pad bits to one key: up to key 0, right to 1, down to 2, left to 3, fire and
+    // inspect to 6 and 7, aim to 8, run to 9. A key whose action no button holds keeps its bits
     for (i = 0; i < 16; i++)
     {
         switch (Cfg_key[i])
@@ -335,6 +348,8 @@ VOID Config_exit(VOID)
             break;
         }
     }
+    // entries 12-15: keys 4 and 5 (aim up and down), 14 (confirm) and 15 (cancel). The bits of
+    // keys 10 to 13 are not changed here
     G.SaveData.Pad_conv[4] = Cfg_pad_data[Cfg_key[12] - 2];
     G.SaveData.Pad_conv[5] = Cfg_pad_data[Cfg_key[13] - 2];
     G.SaveData.Pad_conv[14] = Cfg_pad_data[Cfg_key[14] - 2];
@@ -353,13 +368,13 @@ VOID Config_padd_opt(VOID)
 {
     switch (pCfg_scr_work->Step_no)
     {
-    case 0:
+    case 0:    // set up
         pCfg_scr_work->Step_no++;
         pCfg_scr_work->Cur_type = 1;
         pCfg_scr_work->pCur_pos = Cfg_top_pos;
         pCfg_scr_work->Cursor = 0;
         break;
-    case 1:
+    case 1:    // choose
         if (G.Padd1_trg & PAD_LEFT)
         {
             pCfg_scr_work->Cursor--;
@@ -381,7 +396,7 @@ VOID Config_padd_opt(VOID)
             pCfg_scr_work->Step_no++;
         }
         break;
-    case 2:
+    case 2:    // go to the menu chosen, or leave the screen
         if (pCfg_scr_work->Cursor == 2)
         {
             pCfg_scr_work->Rtn_no++;
@@ -405,20 +420,20 @@ VOID Config_padd_con(VOID)
 
 VOID Config_con_type(VOID)
 {
-    ULONG i;                        // button number
+    ULONG i;                        // entry of Cfg_key
 
     switch (pCfg_scr_work->Sub_no)
     {
-    case 0:
+    case 0:    // entry from the top menu: cursor on the first preset
         pCfg_scr_work->Sub_no++;
         pCfg_scr_work->Cursor = 0;
         break;
-    case 1:
+    case 1:    // set up; the key list returns to here, with Cursor on the free assignment
         pCfg_scr_work->Sub_no++;
         pCfg_scr_work->Cur_type = 2;
         pCfg_scr_work->pCur_pos = Cfg_type_pos;
         break;
-    case 2:
+    case 2:    // choose
         if (G.Padd1_trg & PAD_X)
         {
             pCfg_scr_work->Menu_no = pCfg_scr_work->Step_no = pCfg_scr_work->Sub_no = 0;
@@ -472,17 +487,18 @@ VOID Config_con_key(VOID)
 {
     switch (pCfg_scr_work->Sub_no)
     {
-    case 0:
+    case 0:    // set up
         pCfg_scr_work->Sub_no++;
         pCfg_scr_work->Cur_type = 3;
         pCfg_scr_work->pCur_pos = Cfg_key_pos;
         pCfg_scr_work->Cursor = 0;
         Config_key_cursor_trans();
         break;
-    case 1:
+    case 1:    // move over the key list
         Config_key_cursor_trans();
         if (G.Padd1_trg & (PAD_CIRCLE | PAD_SQUARE))
         {
+            // on to step 2, the action list, or for entries 12 and up to step 3, the button list
             pCfg_scr_work->Sub_no++;
             pCfg_scr_work->Sel = 0;
             if (pCfg_scr_work->Cursor >= 12)
@@ -496,6 +512,9 @@ VOID Config_con_key(VOID)
             pCfg_scr_work->Sub_no = 1;
             pCfg_scr_work->Cursor = 3;
         }
+        // the cursor's moves follow Cfg_key_pos. In each group of six, two entries (3 and 4, 9
+        // and 10) share a row. Up and down go through a column of one group and the two keys
+        // below it, and wrap
         else if (G.Padd1_trg & PAD_UP)
         {
             switch (pCfg_scr_work->Cursor)
@@ -548,6 +567,8 @@ VOID Config_con_key(VOID)
                 break;
             }
         }
+        // left and right go between the two sides; on the shared row the order is 3, 4, 9, 10,
+        // wrapping
         else if (G.Padd1_trg & PAD_LEFT)
         {
             switch (pCfg_scr_work->Cursor)
@@ -615,7 +636,7 @@ VOID Config_con_key(VOID)
             }
         }
         break;
-    case 2:
+    case 2:    // the action list
         Config_key_cursor_trans();
         Config_act_list();
         if (G.Padd1_trg & (PAD_CIRCLE | PAD_SQUARE))
@@ -628,7 +649,7 @@ VOID Config_con_key(VOID)
             pCfg_scr_work->Sub_no--;
         }
         break;
-    case 3:
+    case 3:    // the button list
         Config_key_cursor_trans();
         Config_sub_list();
         if (G.Padd1_trg & (PAD_CIRCLE | PAD_SQUARE))
@@ -649,6 +670,7 @@ VOID Config_padd_snd(VOID)
 {
     SPRT* p;                        // next free sprite
 
+    // two copies of one sprite, behind the two choices
     p = pCfg_scr_work->pSprt;
     p->w = 88;
     p->h = 18;
@@ -669,12 +691,12 @@ VOID Config_padd_snd(VOID)
 
     switch (pCfg_scr_work->Step_no)
     {
-    case 0:
+    case 0:    // set up
         pCfg_scr_work->Step_no++;
         pCfg_scr_work->Sound = G.SaveData.Sound_mode;
         pCfg_scr_work->Cur_type = 4;
         break;
-    case 1:
+    case 1:    // choose
         if (G.Padd1_trg & PAD_X)
         {
             pCfg_scr_work->Step_no++;
@@ -690,7 +712,7 @@ VOID Config_padd_snd(VOID)
             pCfg_scr_work->Sound ^= 1;
         }
         break;
-    case 2:
+    case 2:    // back to the top menu's choosing step, the cursor on sound
         pCfg_scr_work->Menu_no = 0;
         pCfg_scr_work->Step_no = 1;
         pCfg_scr_work->Cur_type = 1;
@@ -700,6 +722,8 @@ VOID Config_padd_snd(VOID)
     }
     Config_cursor_trans();
 
+    // message 12 is "STEREO" and 13 "MONO"; the current one is printed in colour 3 (attribute
+    // bits 4-5), both at priority 4
     if (pCfg_scr_work->Sound)
     {
         Mess_print(119, 53, &mess_C00_data[mess_C00_ofs[12]], 0x34);
@@ -723,13 +747,13 @@ VOID Config_cursor_trans(VOID)
     switch (pCfg_scr_work->Cur_type)
     {
     case 3:
-    case 4:
+    case 4:    // key list and sound menu: a fixed bar at the second place of the top line
         pTile->w = 48;
         pTile->h = 16;
         pTile->x0 = Cfg_top_pos[1].x;
         pTile->y0 = Cfg_top_pos[1].y;
         break;
-    case 2:
+    case 2:    // preset menu: the three presets get a narrow bar
         if (pCfg_scr_work->Cursor < 3)
         {
             pTile->w = 16;
@@ -738,6 +762,7 @@ VOID Config_cursor_trans(VOID)
             pTile->y0 = pPos->y;
             break;
         }
+        // falls through
     default:
         pTile->w = 48;
         pTile->h = 16;
@@ -820,8 +845,8 @@ VOID Config_act_set(VOID)
 
 VOID Config_sub_set(VOID)
 {
-    UCHAR Key;                      // the chosen direction action
-    ULONG i;                        // button number
+    UCHAR Key;                      // the chosen button, as a number from 14
+    ULONG i;                        // entry of Cfg_key
 
     Key = pCfg_scr_work->Sel + 14;
     for (i = 12; i < 16; i++)
@@ -842,6 +867,7 @@ VOID Config_act_list(VOID)
     INT X;                          // left edge of the list
     ULONG i;                        // line of the list
 
+    // buttons 0-5 are on the left of the screen and 6-11 on the right
     X = 187;
     if (pCfg_scr_work->Cursor >= 6)
     {
@@ -924,6 +950,8 @@ VOID Config_sub_list(VOID)
     p++;
     pCfg_scr_work->pSprt = p;
 
+    // the first column is actions 14-19: messages 14-17 name the four directions, and the
+    // strings of actions 18 and 19 follow. The second column is actions 20-25
     Mess_print(200, 55, &mess_C00_data[mess_C00_ofs[14]], 1);
     Mess_print(200, 71, &mess_C00_data[mess_C00_ofs[15]], 1);
     Mess_print(200, 87, &mess_C00_data[mess_C00_ofs[16]], 1);
@@ -935,6 +963,7 @@ VOID Config_sub_list(VOID)
         Print8((Cfg_list_y[i] << 16) | Col_x, 0x81, Cfg_str_tbl[i + 2], 0);
     }
 
+    // Sel 0-5 is the first column and 6-11 the second
     if (G.Padd1_trg & PAD_UP)
     {
         if (pCfg_scr_work->Sel == 0 || pCfg_scr_work->Sel == 6)
@@ -992,9 +1021,9 @@ sub:
 
 VOID Config_key_trans(VOID)
 {
-    ULONG i;                        // button number
-    ULONG Key;                      // its action
-    ULONG Color;                    // text colour, 3 for action 7
+    ULONG i;                        // entry of Cfg_key
+    ULONG Key;                      // the action it holds
+    ULONG Color;                    // text colour, 3 for action 7 (nothing), else 0
     UCHAR* pKey;                    // read position in Cfg_key
 
     pKey = Cfg_key;
@@ -1028,14 +1057,14 @@ VOID Config_back_trans(VOID)
     switch (pCfg_scr_work->Cur_type)
     {
     case 1:
-    case 2:
+    case 2:    // everything below the top line
         p->w = 320;
         p->h = 192;
         p->x0 = 0;
         p->y0 = 48;
         addPrim(&G.Ot0[G.Cbuf_id][3], p);
         break;
-    case 4:
+    case 4:    // all but the place of the two sound choices: three rectangles, and case 3's
         p->w = 116;
         p->h = 192;
         p->x0 = 0;
@@ -1054,7 +1083,8 @@ VOID Config_back_trans(VOID)
         p->y0 = 48;
         addPrim(&G.Ot0[G.Cbuf_id][3], p);
         p++;
-    case 3:
+        // falls through
+    case 3:    // the top line
         p->w = 320;
         p->h = 48;
         p->x0 = 0;
@@ -1072,6 +1102,7 @@ VOID Config_key_default(VOID)
 {
     G.SaveData.Key_idx = 0;
     G.Key = 0;
+    // the pad bits of game keys 0-15
     G.SaveData.Pad_conv[0] = 0x1000;
     G.SaveData.Pad_conv[1] = 0x2000;
     G.SaveData.Pad_conv[2] = 0x4000;

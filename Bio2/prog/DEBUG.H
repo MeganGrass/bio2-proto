@@ -29,11 +29,11 @@ struct tagROOM_POS
 struct tagDMENU_WORK
 {
     UCHAR Menu_flg;         // non-zero: the menu is open
-    UCHAR Menu_no;          // selected line
+    UCHAR Menu_no;          // selected line: 0 utility menu, 1 jump, 2 memory viewer
     UCHAR J_stage;          // stage to jump to; Set_door takes the room change from J_stage and
                             // J_room when there is no door record (G.pSce_aot_on == 0)
-    UCHAR J_room[7];        // room to jump to, per stage
-    USHORT Wnd_col;         // window brightness
+    UCHAR J_room[7];        // room to jump to, per stage; the six stages use [0]-[5]
+    USHORT Wnd_col;         // amount subtracted from red and green behind the window
     USHORT Wnd_x;           // window x
     USHORT Wnd_y;           // window y
     USHORT Wnd_w;           // window width
@@ -41,22 +41,30 @@ struct tagDMENU_WORK
     TILE Tile[2];           // window tile per display buffer
     DR_MODE Mode[2];        // draw mode of the tile per display buffer
     ULONG Mem[16];          // [0]: G.pFree_work as Obj_model_set (SCE1) or Sce_em_set (SCE2) found it,
-                            // kept while they count the free work they take; [1]-[5]: sizes shown
-                            // by the memory viewer: stage program, room data, sprites, enemy work,
-                            // object models
+                            // kept while they count the free work they take. [1]-[5]: sizes shown
+                            // by the memory viewer: [1] stage program, [2] room data up to its
+                            // first sound bank, [3] priority sprite tables, [4] enemy work,
+                            // [5] object models. No use of [6]-[15] found
 };
 
 extern ROOM_POS Room_pos[6][49];    // the rooms, by stage and room
 extern DMENU_WORK DbgMenu_wk;       // debug menu work
+extern UCHAR Debug_unk_p9[4];       // unknown; no code names it
+extern UCHAR Debug_unk_ap[4];       // unknown; no code names it
 
 /*
-    opens, runs and closes the debug menu: jumps to a room of a chosen stage
-    and shows the memory viewer. Select opens and closes it
+    runs the debug menu, which jumps to a room of a chosen stage or shows the
+    memory viewer; Game_loop calls it every frame while SYS_DEBUG_MENU_GATE is
+    set. Pad 1: Select opens and closes it and holds the game (STOP_GAME_PROCESS);
+    Up and Down pick a line, X closes the menu or leaves a page. On JUMP, Left
+    and Right pick a room, Triangle the stage, and Square goes there. On MEMORY
+    VIEWER, Square opens the page
  */
 VOID Debug_menu(VOID);
 
 /*
-    queues the menu's translucent background window
+    queues the menu's background window in Ot0: a tile at Wnd_x, Wnd_y, Wnd_w by
+    Wnd_h that darkens the red and green of the picture by Wnd_col
  */
 VOID Back_tile_trans(VOID);
 

@@ -19,22 +19,25 @@
 // prototypes
 
 /*
-    per-frame routine of the character with id 0x2D: runs the Routine_0 routine
-    with G.pEm, unless STOP_ENEMY_MOVE is set
+    per-frame routine of the character with id 0x2D: unless STOP_ENEMY_MOVE is
+    set, runs the Routine_0 routine, passing it G.pEm. It does no collision work
+    and draws no shadow
  */
 static VOID Em2d(VOID);
 
 /*
-    sets up the work, with Life 100, its work words cleared, Damage_flg 3 and
-    bits 29-31 of Be_flg cleared, sets NECK_FLG_DISABLE as the whole of the
-    player's Neck_flg and starts motion 0
+    sets up the work and poses the first frame of motion 0. Sets Life to 100 and
+    clears the work words. Weapons and blasts pass it by: Damage_flg gets BUSY
+    and REHIT, and Be_flg bits 29-31 are cleared. Also stops the turning of the
+    player's neck: his Neck_flg becomes NECK_FLG_DISABLE alone
  */
 static VOID Em2d_Init(ENEMY_WORK* pEm);
 
 /*
-    by Routine_1: waits for room flag 31 and clears it, then restarts motion 0
-    and plays it once, while moving parts 1, 2, 4, 6, 8 and 10 along y by the
-    motion frame. Afterwards it does nothing
+    a one-time performance, stepped by Routine_1: waits for ROOM_EVENT_31 and
+    clears it, then plays motion 0 once from the start. Meanwhile it slides parts
+    1, 2, 4, 6, 8 and 10 along y relative to their parents, in steps timed by the
+    motion frame; they stay where they end up. Afterwards it does nothing
  */
 static VOID Em2d_Move(ENEMY_WORK* pEm);
 

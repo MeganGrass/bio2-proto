@@ -28,8 +28,9 @@
 DIE_WORK Die_demo_ctrl;     // death sequence work
 DIE_BACK Die_screen_tbl[4]; // the screen quarters
 DIE_FONT Die_fonts[4];      // the four copies of the lettering
+UCHAR Die_unk_z[4];         // unknown; no code names it
 
-// steps of the death sequence; Die_demo_ctrl.Rtn_no indexes this table
+// steps of the death sequence; Die_demo_ctrl.Rno indexes this table
 static VOID (*pDie_move_tbl[7])(VOID) =
 {
     Die_move_fade_out,    // 0 //
@@ -43,7 +44,7 @@ static VOID (*pDie_move_tbl[7])(VOID) =
 
 VOID Die_demo_init(VOID)
 {
-    Die_demo_ctrl.Rtn_no = 0;
+    Die_demo_ctrl.Rno = 0;
     Die_demo_ctrl.Ctr = 0;
 }
 
@@ -51,13 +52,13 @@ VOID Die_demo(VOID)
 {
     if (G.Player.Routine_0 == 6 || G.Player.Routine_0 == 3 || G.Player.Routine_0 == 7)
     {
-        pDie_move_tbl[Die_demo_ctrl.Rtn_no]();
+        pDie_move_tbl[Die_demo_ctrl.Rno]();
     }
 }
 
 VOID Die_move_fade_out(VOID)
 {
-    Snd_bgm_fade_ON(60);
+    Snd_bgm_fade_ON(60);    // 60 frames, started again by every call
 
     if (Die_demo_ctrl.Ctr == 0)
     {
@@ -78,10 +79,11 @@ VOID Die_move_fade_out(VOID)
 
     if (++Die_demo_ctrl.Ctr == 50)
     {
+        // additive: reaches nearly full white in 27 frames, the length of the next step
         Fade_set(0x100, 1213, 7, 0);
         Fade_adjust(0, 0, 0x101010, 0);
         Die_demo_ctrl.Ctr = 0;
-        Die_demo_ctrl.Rtn_no++;
+        Die_demo_ctrl.Rno++;
     }
 }
 
@@ -98,7 +100,7 @@ VOID Die_move_delay(VOID)
         G.Status_flg |= STAT_PL_BUSY;
         G.System_flg |= SYS_DOOR_INIT;
         G.Status_flg &= ~(STAT_QUAKE_RASTA | STAT_QUAKE_LARGE | STAT_QUAKE_SMALL | STAT_CINESCO);
-        Die_demo_ctrl.Rtn_no++;
+        Die_demo_ctrl.Rno++;
     }
 }
 
@@ -112,8 +114,9 @@ VOID Die_move_set_cut(VOID)
     Die_poly_init();
 
     Die_demo_ctrl.Ctr = 0;
-    Die_demo_ctrl.Dir_add = 0;
+    Die_demo_ctrl.Prad = 0;
 
+    // Theta: the direction in x and z from part 0 to part 8 of the player, less 0xD2C
     Die_demo_ctrl.pTarget = &(&G.Player.pSin_parts_ptr)[0][8].Workm;
     {
         x = Die_demo_ctrl.pTarget->t[0];
@@ -122,26 +125,29 @@ VOID Die_move_set_cut(VOID)
         Die_demo_ctrl.pTarget = &(&G.Player.pSin_parts_ptr)[0]->Workm;
         x -= Die_demo_ctrl.pTarget->t[0];
         z -= Die_demo_ctrl.pTarget->t[2];
-        Die_demo_ctrl.Dir = ratan2(z, x) - 0xD2C;
+        Die_demo_ctrl.Theta = ratan2(z, x) - 0xD2C;
     }
 
-    Die_demo_ctrl.Camera.View_p[0] = G.pRoom->pRcut[Die_demo_ctrl.Cut_no].View_p[0];
-    Die_demo_ctrl.Camera.View_p[2] = G.pRoom->pRcut[Die_demo_ctrl.Cut_no].View_p[2];
-    Die_demo_ctrl.Camera.View_p[1] = G.pRoom->pRcut[Die_demo_ctrl.Cut_no].View_p[1];
+    Die_demo_ctrl.Rcut.View_p[0] = G.pRoom->pRcut[Die_demo_ctrl.Cut_no].View_p[0];
+    Die_demo_ctrl.Rcut.View_p[2] = G.pRoom->pRcut[Die_demo_ctrl.Cut_no].View_p[2];
+    Die_demo_ctrl.Rcut.View_p[1] = G.pRoom->pRcut[Die_demo_ctrl.Cut_no].View_p[1];
 
     {
-        x = Die_demo_ctrl.Camera.View_p[0] - Die_demo_ctrl.pTarget->t[0];
-        z = Die_demo_ctrl.Camera.View_p[2] - Die_demo_ctrl.pTarget->t[2];
+        x = Die_demo_ctrl.Rcut.View_p[0] - Die_demo_ctrl.pTarget->t[0];
+        z = Die_demo_ctrl.Rcut.View_p[2] - Die_demo_ctrl.pTarget->t[2];
 
-        Die_demo_ctrl.Dist = SquareRoot0(z * z + x * x);
+        Die_demo_ctrl.Radius = SquareRoot0(z * z + x * x);
     }
 
-    Die_demo_ctrl.Dist_step = (Die_demo_ctrl.Dist - 0xCE4) / 3;
-    Die_demo_ctrl.Dir_add = 900;
-    Die_demo_ctrl.Camera.View_r[0] = Die_demo_ctrl.pTarget->t[0];
-    Die_demo_ctrl.Camera.View_r[2] = Die_demo_ctrl.pTarget->t[2];
-    Die_demo_ctrl.Camera.View_r[1] = Die_demo_ctrl.pTarget->t[1] - 400;
-    Die_demo_ctrl.Y_step = (Die_demo_ctrl.Camera.View_p[1] - Die_demo_ctrl.Camera.View_r[1]) / 3;
+    // Die_set_view runs three times before step 5 (below and twice in step 4). Over the three
+    // the distance goes to 3300, rounding aside, and the height to that of the look-at point set
+    // here, each in equal thirds, while the angle turns 900 each time
+    Die_demo_ctrl.P_radius = (Die_demo_ctrl.Radius - 0xCE4) / 3;
+    Die_demo_ctrl.Prad = 900;
+    Die_demo_ctrl.Rcut.View_r[0] = Die_demo_ctrl.pTarget->t[0];
+    Die_demo_ctrl.Rcut.View_r[2] = Die_demo_ctrl.pTarget->t[2];
+    Die_demo_ctrl.Rcut.View_r[1] = Die_demo_ctrl.pTarget->t[1] - 400;
+    Die_demo_ctrl.Addpos = (Die_demo_ctrl.Rcut.View_p[1] - Die_demo_ctrl.Rcut.View_r[1]) / 3;
 
     if (!(Die_demo_ctrl.Flg & 0x8000))
     {
@@ -150,15 +156,17 @@ VOID Die_move_set_cut(VOID)
         Memcpy(&(&G.Player.pSin_parts_ptr)[0][8], DIE_PARTS_SAVE, sizeof(PARTS_W));
     }
 
+    // light 2 of the cut is changed in the room data: its colour to grey and its Pos to +500 in
+    // x and z and +3000 in y (downward) from the look-at point. Its Mode is left as it is
     pLight = &G.pRoom->pLight[G.SaveData.Cut_no];
-    pLight->Pos[2][0] = Die_demo_ctrl.Camera.View_r[0] + 500;
-    pLight->Pos[2][1] = Die_demo_ctrl.Camera.View_r[1] + 3000;
-    pLight->Pos[2][2] = Die_demo_ctrl.Camera.View_r[2] + 500;
+    pLight->Pos[2][0] = Die_demo_ctrl.Rcut.View_r[0] + 500;
+    pLight->Pos[2][1] = Die_demo_ctrl.Rcut.View_r[1] + 3000;
+    pLight->Pos[2][2] = Die_demo_ctrl.Rcut.View_r[2] + 500;
     pLight->Col[2][0] = 0x84;
     pLight->Col[2][1] = 0x84;
     pLight->Col[2][2] = 0x84;
 
-    Die_demo_ctrl.Rtn_no++;
+    Die_demo_ctrl.Rno++;
     Die_set_view();
     Die_demo_ctrl.Ctr = -1;
 }
@@ -171,13 +179,14 @@ VOID Die_move_hold(VOID)
     {
         Die_demo_ctrl.Ctr = 0;
 
+        // count the views held, in the bits below bit 15
         if ((++Die_demo_ctrl.Flg & 0x7FFF) < 3)
         {
-            Die_demo_ctrl.Rtn_no++;
+            Die_demo_ctrl.Rno++;
         }
         else
         {
-            Die_demo_ctrl.Rtn_no += 2;
+            Die_demo_ctrl.Rno += 2;
         }
     }
 }
@@ -197,7 +206,7 @@ VOID Die_move_flash(VOID)
         Fade_adjust(0, 0, 0x101010, 0);
         Die_demo_ctrl.Ctr = 0;
         Die_set_view();
-        Die_demo_ctrl.Rtn_no--;
+        Die_demo_ctrl.Rno--;
     }
 
     Die_demo_ctrl.Ctr++;
@@ -216,12 +225,13 @@ VOID Die_move_out(VOID)
     {
         Fade_set(0x100, -2048, 7, 0);
         Fade_adjust(0, 0, 0x101010, 0);
-        Die_demo_ctrl.Y_step = 100;
-        Die_demo_ctrl.Dir = 0x80;
-        Die_demo_ctrl.Dist_step = 0;
-        Die_demo_ctrl.Dir_add = 12;
+        // from here the camera climbs 100 a frame (y points down) and circles by 12 a frame
+        Die_demo_ctrl.Addpos = 100;
+        Die_demo_ctrl.Theta = 0x80;
+        Die_demo_ctrl.P_radius = 0;
+        Die_demo_ctrl.Prad = 12;
         Die_demo_ctrl.Ctr = 0;
-        Die_demo_ctrl.Rtn_no++;
+        Die_demo_ctrl.Rno++;
     }
 
     Die_demo_ctrl.Ctr++;
@@ -251,14 +261,15 @@ VOID Die_set_view(VOID)
     RCUT* pRcut;                    // the sequence's camera
     LONG y;                         // look-at height plus 400
 
-    pRcut = &Die_demo_ctrl.Camera;
+    pRcut = &Die_demo_ctrl.Rcut;
 
-    Die_demo_ctrl.Dist -= Die_demo_ctrl.Dist_step;
-    pRcut->View_p[1] -= Die_demo_ctrl.Y_step;
-    pRcut->View_p[0] = (rcos(Die_demo_ctrl.Dir) * Die_demo_ctrl.Dist >> 12) + Die_demo_ctrl.pTarget->t[0];
-    pRcut->View_p[2] = (rsin(Die_demo_ctrl.Dir) * Die_demo_ctrl.Dist >> 12) + Die_demo_ctrl.pTarget->t[2];
-    Die_demo_ctrl.Dir = (Die_demo_ctrl.Dir - Die_demo_ctrl.Dir_add) & 0xFFF;
+    Die_demo_ctrl.Radius -= Die_demo_ctrl.P_radius;
+    pRcut->View_p[1] -= Die_demo_ctrl.Addpos;
+    pRcut->View_p[0] = (rcos(Die_demo_ctrl.Theta) * Die_demo_ctrl.Radius >> 12) + Die_demo_ctrl.pTarget->t[0];
+    pRcut->View_p[2] = (rsin(Die_demo_ctrl.Theta) * Die_demo_ctrl.Radius >> 12) + Die_demo_ctrl.pTarget->t[2];
+    Die_demo_ctrl.Theta = (Die_demo_ctrl.Theta - Die_demo_ctrl.Prad) & 0xFFF;
 
+    // easing: each call covers 1/60 of the way left in x and z, 1/20 in y
     Die_demo_ctrl.pTarget = &G.Player.pSin_parts_ptr->Workm;
     Die_demo_ctrl.Center_x += (Die_demo_ctrl.pTarget->t[0] - Die_demo_ctrl.Center_x) / 60;
     Die_demo_ctrl.Center_z += (Die_demo_ctrl.pTarget->t[2] - Die_demo_ctrl.Center_z) / 60;
@@ -278,19 +289,24 @@ VOID Die_poly_init(VOID)
     INT x;                          // screen x
     INT y;                          // screen y
 
+    // the lettering is u 0-255, v 0-63 of the 8-bit page at (320, 256), with the CLUT at
+    // (0, 511) and additive blending. A colour word is r, g, b and the code byte, from the low
+    // byte up: 0x3E is a semi-transparent POLY_GT4
     for (i = 0; i < 4; i++)
     {
         pf = &Die_fonts[i];
         p = &pf->Poly;
         SetPolyGT4(p);
         p->tpage = GetTPage(1, 1, 320, 256);
-        p->clut = 0x7FC0;
+        p->clut = 0x7FC0;    // GetClut(0, 511)
         *(ULONG*)&p->r0 = 0x3E00001C;
         *(ULONG*)&p->r1 = 0x3E00001C;
         *(ULONG*)&p->r2 = 0x3E00001C;
         *(ULONG*)&p->r3 = 0x3E00001C;
         setXY4(p, 32, 88, 288, 88, 32, 152, 288, 152);
         setUV4(p, 0, 0, 255, 0, 0, 63, 255, 63);
+        // the copies' top left corners start on a 2 by 2 grid and move toward (32, 88), a
+        // fiftieth of the way a frame (16.16)
         pf->X = ((i & 1) * 32 + 16) << 16;
         pf->Y = ((i & 2) * 16 + 72) << 16;
         pf->Add_x = (0x200000 - pf->X) / 50;
@@ -308,6 +324,9 @@ VOID Die_poly_init(VOID)
         pf->Angle = i << 8;
     }
 
+    // the background: the 160 by 120 texels at u 0, v 64 of the same page (CLUT at (0, 511)),
+    // mirrored into each quarter of the screen. Vertex 0 is the screen's corner and vertex 3 its
+    // centre; bit 0 of i takes the right half, bit 1 the lower one
     for (i = 0; i < 4; i++)
     {
         p = &Die_screen_tbl[i].Poly;
@@ -379,6 +398,9 @@ VOID Die_poly_move(VOID)
                 {
                     col = 0x80;
                 }
+                // each corner is moved round a circle, whose radius shrinks as the brightness
+                // grows, 1/32 of a turn apart from the next. It is also pushed outward, by 32
+                // in x and 8 in y for each frame left before frame 65
                 j = 0;
                 r = (full - col) >> 2;
                 for (; j < 4; j++)
@@ -402,6 +424,7 @@ VOID Die_poly_move(VOID)
                         Vy[j] -= (65 - Die_demo_ctrl.Ctr) * 8;
                     }
                 }
+                // add the quad's size, 256 by 64
                 pf->Poly.x0 = Vx[0];
                 pf->Poly.y0 = Vy[0];
                 pf->Poly.x1 = Vx[1] + 0x100;
@@ -427,6 +450,7 @@ VOID Die_poly_move(VOID)
                     col = 0;
                 }
             }
+            // twice the brightness, in red only
             col <<= 1;
             if (col > 0xFF)
             {
@@ -437,6 +461,7 @@ VOID Die_poly_move(VOID)
             *(ULONG*)&pf->Poly.r1 = col;
             *(ULONG*)&pf->Poly.r2 = col;
             *(ULONG*)&pf->Poly.r3 = col;
+            // entry 0 of this buffer's Ot0, on top of the screen
             AddPrim((ULONG*)(G.Cbuf_id * sizeof(G.Ot0[0]) + (ULONG)G.Ot0), &Die_fonts[i].Poly);
         }
     }
@@ -449,6 +474,7 @@ VOID Die_back_trans(VOID)
 
     for (i = 0; i < 4; i++)
     {
+        // entry 0 of this buffer's Ot2, the table drawn before the scene
         AddPrim((ULONG*)(G.Cbuf_id * sizeof(G.Ot2[0]) + (ULONG)G.Ot2), &Die_screen_tbl[i].Poly);
     }
 }
@@ -456,6 +482,7 @@ VOID Die_back_trans(VOID)
 VOID Die_spr_load(VOID)
 {
     Cd_read(YOUDIED_TIM, (ULONG*)DIE_TIM_ADDR, 0, "YOUDIED.TIM");
+    // texture page 21, at VRAM (320, 256), and CLUT row 31, line 511
     *(USHORT*)&G.Ctpage = 0x1F15;
     Mapping_tim(DIE_TIM_ADDR);
 }

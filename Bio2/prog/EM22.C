@@ -16,6 +16,9 @@
 #include "EM22.H"
 #include "DEF\FLAG.H"
 
+// apart from Em22, Em22_Move and the other routines that dispatch through a table, every routine of
+// this character is empty
+
 // routines by Routine_0
 static CODE_PTR Em22_routine_0[8] =
 {
@@ -71,7 +74,7 @@ static CODE_PTR Em22_mv_tbl[16] =
     &Em22_mv0f     // 15 //
 };
 
-// damage routines by Routine_1
+// damage routines by Routine_1 (the weapon of the hit; Blast_ck stores Blast_rtn)
 static CODE_PTR Em22_dm_tbl[22] =
 {
     &Em22_dm00,    // 0 //
@@ -150,7 +153,7 @@ static VOID Em22(VOID)
 {
     if (!(G.Stop_flg & STOP_ENEMY_MOVE))
     {
-        if (!(G.pEm->Sc_id & 0x20))
+        if (!(G.pEm->Type & 0x20))
         {
             Em22_routine_0[G.pEm->Routine_0]();
         }

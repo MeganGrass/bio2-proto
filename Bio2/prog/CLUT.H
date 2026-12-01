@@ -14,7 +14,7 @@
 #include "DEF\TYPES.H"
 #include <LIBGPU.H>
 
-// a CLUT block with its source and the work that scrolls it
+// a block of CLUT entries in RAM, one of which Clut_load copies to VRAM
 struct tagCLUT_SRC
 {
     UCHAR unk00;        // first byte of the block's header, no other use found
@@ -37,9 +37,12 @@ struct tagCLUT_MOVE
 
 // prototypes
 
+// nothing in the project calls the functions of CLUT.C
+
 /*
     queues a VRAM move of one line, pm->W wide, from the CLUT at step pm->Ofs (on
-    the next line past 256 pixels) to (x, y)
+    the next line past 256 pixels) to (x, y). The move goes in slot 0 of Ot2, so
+    it is made before Ot1 and Ot0 are drawn
  */
 VOID Clut_move(CLUT_MOVE* pm, SHORT x, SHORT y);
 

@@ -4,7 +4,7 @@
 ; Linked with PSY-Q 3.5's PSYLINK 2.37, a DOS program that the build runs under DOSBox (tools\doslink.c).
 ; The linker does not read this file itself: tools\gen_linkscript.exe writes it to OBJ\PSX\PSX.LNK with each of
 ; the three directories below replaced by the drive that DOSBox has it on (8.3 names only below it). This file is
-; never rewritten, and no file is copied: the linker reads each one where it is.
+; never rewritten, and the link copies no file: the linker reads each one where it is.
 ;	@OUT@			the output directory, OBJ\PSX
 ;	tools\custom-sdk	built from PSY-Q 3.5 by "make sdklib" (setup.bat) as tools\sdk_order.txt says
 ;	@PSYQ_3_5@		the PSY-Q 3.5 installation of tools\sdkroot.ini
@@ -12,18 +12,14 @@
 ; Syntax note for 2.37: hexadecimal numbers are written with $ (0x is refused). The text group names no obj():
 ; 2.37 then takes the address it places the group at. Each overlay group names its own.
 ;
-; Not all of the linked file comes from source:
-;	"@OUT@\fill\HOLDA.OBJ" and	stand-ins: commons that hold the .bss no source defines (from
-;	"@OUT@\fill\HOLDZ.OBJ"		Bio2\config\bssfill.txt)
-;
 ; Uninitialised globals (commons): the game's are tentative definitions in C, the SDK's are in its members, and
-; PSYLINK allocates all of them, and the stand-ins, after all .bss. Their order is by the name's hash bucket, (the
+; PSYLINK allocates all of them after all .bss. Their order is by the name's hash bucket, (the
 ; sum of its characters + its length) mod 512, so a global's NAME fixes its place: renaming, adding or resizing
 ; one moves what follows. At one bucket a name from an include lies below a name that an inclib library lists; of
 ; two include names, the one the linker reads later lies lower. So the include order also orders globals of one
 ; bucket, by the first object that mentions each name (one that only refers to it counts), and two names first
 ; mentioned by the same object are ordered by their records in it (ASPSX: by the sum of their characters mod 256,
-; the smaller sum higher). tools\bssfill.exe checks every address after the link (Bio2\config\bssfill.txt).
+; the smaller sum higher).
 
 	org	$80010000
 	regs	pc=__SN_ENTRY_POINT
@@ -37,11 +33,9 @@ text	group
 	section .sbss,text
 	section .bss,text
 
-; The stand-ins that must lie above a game global of their bucket: read first, so they get the higher address.
-	include	"@OUT@\fill\HOLDA.OBJ"
 
-; The game's objects, in the order of the original's .text. ASM.OBJ is first of them (its .rdata is at the start of
-; the image).
+; The game's objects, in the order of the original's .text. ASM.OBJ, which has only .rdata, is first of them: the
+; image starts with its bytes.
 	include	"@OUT@\ASM.OBJ"
 	include	"@OUT@\ATTACK.OBJ"
 	include	"@OUT@\CD.OBJ"
@@ -93,8 +87,6 @@ text	group
 	include	"@OUT@\VIEW.OBJ"
 ; data only (Bio2\def\MEM_OVL.C): its .rdata follows the last .rdata of the modules above
 	include	"@OUT@\MEM_OVL.OBJ"
-; The other stand-ins: read after the game's objects, so a game global of their bucket lies above them.
-	include	"@OUT@\fill\HOLDZ.OBJ"
 
 ; __sbss_obj, the label at the start of .sbss that MEM_OVL.C refers to (Bio2\def\SBSS.S says why it is needed).
 ; It must come before 2MBYTE.OBJ, the first object with .sbss bytes.
@@ -102,18 +94,18 @@ text	group
 
 ; startup code (PSY-Q 3.5)
 	include	"@PSYQ_3_5@/PSX/LIB/2MBYTE.OBJ"
-; The original has LIBGTE FGO_04 (RotMatrixX) with no caller in the main executable (the stage overlays call
-; it). This object, built by tools\sdklibbuild.exe, has no bytes and only refers to RotMatrixX, so the link takes
-; the module.
+; The original has LIBGTE FGO_04 (RotMatrixX) with no caller in the main executable (stage overlays call it).
+; This object, built by tools\sdklibbuild.exe, has no bytes and only refers to RotMatrixX: a reference that makes
+; the link take the module, whatever the overlays hold.
 	include	"tools\custom-sdk\GTEREFS.OBJ"
 
 ; The SDK, PSY-Q 3.5. No module is listed by name: PSYLINK takes what is referred to. It scans this list from the
 ; top, and each library in member order, for the first module that defines a symbol still undefined, and starts
 ; again from the top after each one. So this order of the libraries, and the member order inside each, fix where
 ; every module lands. LIBSN and LIBPRESS are the SDK's own: their stock order serves. The libraries in
-; tools\custom-sdk are PSY-Q 3.5's with their members put in the original's order (tools\sdk_order.txt); the
-; member bytes are the stock ones. LIBCARD also has its C112 removed, so that LIBAPI's identical C112 is taken
-; where the original has it.
+; tools\custom-sdk are PSY-Q 3.5's with their members put in the original's order (tools\sdk_order.txt); each
+; member is the stock one but for the date of a moved one. LIBCARD also has its C112 removed, so that LIBAPI's C112,
+; with the same code, is taken where the original has it.
 	inclib	"tools\custom-sdk\LIBSPU.LIB"
 	inclib	"tools\custom-sdk\LIBSND.LIB"
 ; only SNDEF (_stacksize, _ramsize) is taken

@@ -25,14 +25,16 @@ struct tagRCUT
 };
 
 // header of the loaded room file at G.pRoom. Set_room turns the members from pEdt0 to pRbj from
-// file offsets into pointers
+// file offsets into pointers (an offset of 0 stays 0)
 struct tagROOM_WORK
 {
     UCHAR nSprite;              // priority sprites of the cut, set by Psp_set
     UCHAR nCut;                 // number of camera cuts
     UCHAR nOmodel;              // number of room object models
     UCHAR unk03[3];             // unknown
-    UCHAR Reverb_lv;            // reverb setting given to the sound effect tones
+    // reverb setting: SND writes it into the mode byte of each effect tone it plays and into the
+    // pan byte of the first tone of that tone's program
+    UCHAR Reverb_lv;            // reverb setting
     UCHAR nSprite_max;          // priority sprite works to allocate
     ULONG* pEdt0;               // sound effect table of the room's first sound bank
     ULONG* pVh0;                // VAB header of the first bank
@@ -46,15 +48,15 @@ struct tagROOM_WORK
     LIGHT_CUT_DATA* pLight;     // lights of each cut
     MODEL_LINK_INFO* pOmodel;   // files of the room object models
     SHORT* pFloor;              // a count, then the FLOOR_AREA records
-    SHORT* pBlock;              // route areas: a count, then 6-halfword records
+    SHORT* pBlock;              // route areas for Root_ck (ROOT_AREA, ROOT_CK.H)
     UCHAR* pMessage;            // message data
     UCHAR* pScdx;               // script run once by Sce_scheduler_set
     UCHAR* pScd;                // main script
     ULONG* unk48;               // unknown; turned into a pointer, no other access
     ULONG* pEsp_hed;            // effect data
-    ULONG* pEsp_end;            // end of the effect data
+    ULONG* pEsp_end;            // last word of the effect data's offset table, which is read backwards
     ULONG* pEsp_tim;            // effect pictures
-    ULONG* pEsp_tim_end;        // end of the effect picture data
+    ULONG* pEsp_tim_end;        // just past the picture offsets, which are read backwards from it
     ULONG* pRbj;                // room motion data
     RCUT Cut[1];                // the cut records, one per cut
 };
@@ -96,17 +98,19 @@ extern USHORT Rdt_tbl3[];   // room file numbers, stage 3
 extern USHORT Rdt_tbl4[];   // room file numbers, stage 4
 extern USHORT Rdt_tbl5[];   // room file numbers, stage 5
 extern USHORT Rdt_tbl6[];   // room file numbers, stage 6
-// per stage: room file numbers; Set_room reads the next file with STAT_PLAYER set
+// per stage: room file numbers; Set_room reads the next file with STAT_PLAYER set. Bg_draw reads
+// the cut pictures from the file before the listed one
 extern USHORT* Rdt_tbl[];
 
 // prototypes
 
 /*
-    empties free work and the body list, clears bits 0-15 of G.Status_flg and
-    changes the player model when Change_player differs from Player.Id & 0xF.
-    Then loads the room file, turns the file offsets in it into pointers and
-    sets up collision, cut, models, sounds, priority sprites, scripts, motion
-    data and enemies
+    brings in the room of SaveData's stage and room number. Empties free work
+    and the body list, clears bits 0-15 of G.Status_flg and changes the player
+    model when Change_player differs from Player.Id & 0xF. Then loads the room
+    file, turns the file offsets in it into pointers and sets up collision,
+    cut, effects, sounds, room object models, the body model, priority
+    sprites, scripts, motion data and enemies
  */
 VOID Set_room(VOID);
 
@@ -117,24 +121,28 @@ VOID Set_room(VOID);
 VOID Set_stage(VOID);
 
 /*
-    removes an enemy, saving where its body lies, and lets an enemy that waits for
-    a free place take its place
+    removes the enemy pEm, saving its Id, position and heading, rounded to units
+    of 256 and 16, in SaveData.Shitai[Em_set_flg]. Clears its Be_flg, counts it
+    out of Enemy_num and SaveData.Em_set_num and lets an enemy that waits for a
+    free place take its place (Sce_em_wait_set)
  */
 VOID Shitai_save_set(ENEMY_WORK* pEm);
 
 /*
-    makes a body object from saved record No
+    makes the next body object (G.Shitai[G.Shitai_num]) from saved record No,
+    with its packets in free work. Shitai_tmd_load must have run
  */
 VOID Shitai_set(INT No);
 
 /*
     loads the body model into free work and maps it to texture page 15 and CLUT
-    row 8
+    row 8. Free work moves on by the file's first word, which Mapping_tmd
+    returns
  */
 VOID Shitai_tmd_load(VOID);
 
 /*
-    lights and draws the body objects that are inside the camera region G.Cccut;
+    draws the body objects that are inside the camera region G.Cccut, lit;
     those with OM_LIGHT_OFF are drawn without lighting
  */
 VOID Shitai_trans(VOID);

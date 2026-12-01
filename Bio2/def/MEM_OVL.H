@@ -13,7 +13,7 @@
 
 #include "DEF\TYPES.H"
 
-// globals: load-address cells
+// globals: load-address cells, constant pointers; Ld_task_tbl refers to the overlay ones
 extern ULONG* const Rview_adr;      // end of main RAM, unused
 extern ULONG* const Block_adr;      // end of main RAM, unused
 extern ULONG* const Floor_adr;      // end of main RAM, unused

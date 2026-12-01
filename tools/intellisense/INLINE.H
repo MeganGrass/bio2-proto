@@ -9,15 +9,17 @@
  */
 
 /*
-    IntelliSense stand-in for the PSY-Q 3.5 INLINE.H. The SDK macros expand to GNU inline
-    assembly, which Visual Studio cannot parse. Each macro here has the same name and
-    parameters and only evaluates its arguments. Only bio2-proto.vcxproj puts this folder on
-    an include path; the build uses the SDK header.
+    IntelliSense stand-in for the PSY-Q 3.5 INLINE.H, the macros that drive the GTE (the
+    PlayStation's geometry coprocessor). The SDK macros expand to GNU inline assembly, which
+    Visual Studio cannot parse. Each macro here has the same name and parameters and only
+    evaluates its arguments. Only bio2-proto.vcxproj puts this folder on an include path; the
+    build uses the SDK header.
  */
 
 #ifndef INTELLISENSE_INLINE_H
 #define INTELLISENSE_INLINE_H
 
+// load and set GTE registers
 #define gte_ldv0(r1)                 ((void)(r1))
 #define gte_ldv1(r1)                 ((void)(r1))
 #define gte_ldv2(r1)                 ((void)(r1))
@@ -69,6 +71,8 @@
 #define gte_ld_intpol_sv0(r1)        ((void)(r1))
 #define gte_ld_intpol_sv1(r1)        ((void)(r1))
 #define gte_ldfc(r1)                 ((void)(r1))
+
+// GTE commands
 #define gte_rtps()                   ((void)0)
 #define gte_rtpt()                   ((void)0)
 #define gte_rt()                     ((void)0)
@@ -146,6 +150,8 @@
 #define gte_gpf0()                   ((void)0)
 #define gte_gpl12()                  ((void)0)
 #define gte_gpl0()                   ((void)0)
+
+// store and read back GTE registers
 #define gte_stsxy(r1)                ((void)(r1))
 #define gte_stsxy3(r1, r2, r3)       ((void)(r1), (void)(r2), (void)(r3))
 #define gte_stsxy3c(r1)              ((void)(r1))
@@ -196,6 +202,8 @@
 #define gte_ReadColorMatrix(r1)      ((void)(r1))
 #define gte_stlzc(r1)                ((void)(r1))
 #define gte_stfc(r1)                 ((void)(r1))
+
+// the other macros
 #define gte_mvlvtr()                 ((void)0)
 #define gte_nop()                    ((void)0)
 #define gte_subdvl(r1, r2, r3)       ((void)(r1), (void)(r2), (void)(r3))

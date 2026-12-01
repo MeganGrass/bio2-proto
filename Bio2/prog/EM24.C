@@ -79,12 +79,12 @@ static CODE_PTR Em24_mv04_tbl[4] =
 // death steps of the player, by the player's Routine_1
 static CODE_PTR Pldie_Em24_tbl[1] = { &Em24_pldie00 };
 
-static PARTS_W* Em24_parts;          // body parts of the work the last effect was placed by
-static EM24_ESP_POS Em24_esp_pos;    // position of the effects
+static PARTS_W* Em24_parts;          // body parts, set by Em24_Init and for each effect
+static EM24_ESP_POS Em24_esp_pos;    // offset of the next effect from part 0
 
 static VOID Em24(VOID)
 {
-    if (!(G.Stop_flg & STOP_ENEMY_MOVE) || (G.pEm->Sc_id & 0x20))
+    if (!(G.Stop_flg & STOP_ENEMY_MOVE) || (G.pEm->Type & 0x20))
     {
         Em24_routine_0[G.pEm->Routine_0]();
     }
@@ -106,9 +106,9 @@ static VOID Em24_Init(VOID)
         G.pEm->Free[i] = 0;
     }
     Em24_parts = G.pEm->pSin_parts_ptr;
-    Em24_parts->Be_flg &= ~1;
-    *(ULONG*)&G.pEm->Routine_0 = 1;
-    G.pEm->Routine_1 = G.pEm->Sc_id;
+    Em24_parts->Be_flg &= ~1;    // bit 0 clear: part 0 is not drawn
+    *(ULONG*)&G.pEm->Routine_0 = 1;    // Routine_0 1, the other three 0
+    G.pEm->Routine_1 = G.pEm->Type;
 }
 
 static VOID Em24_Move(VOID)
@@ -191,6 +191,8 @@ static VOID Em24_mv01(VOID)
 
 static VOID Em24_mv01_00(VOID)
 {
+    // the sweeps of moves 1 to 4: Timer 0, 3, 6, 9 and 12 fill the five diagonals of a 3 x 3 grid
+    // in y and z, holding 1, 2, 3, 2 and 1 effects, while x steps from 200 to 1000
     if (EM24_FREE(G.pEm)->Timer == 0)
     {
         Em24_esp_pos_set(200, 1800, 0);
@@ -267,7 +269,7 @@ static VOID Em24_mv01_02(VOID)
     }
     if (EM24_FREE(G.pEm)->Timer == 9)
     {
-        Em24_esp_pos_set(800, 600, 0);
+        Em24_esp_pos_set(800, 600, 0);    // y 600 where the grid's diagonal has 2400
         Em24_esp_set(0x3200, 100, 0);
         Em24_esp_pos_set(800, 3000, -600);
         Em24_esp_set(0x3200, 0, 0);
@@ -335,7 +337,7 @@ static VOID Em24_mv02_01(VOID)
     }
     if (EM24_FREE(G.pEm)->Timer == 9)
     {
-        Em24_esp_pos_set(800, 600, 1200);
+        Em24_esp_pos_set(800, 600, 1200);    // y 600 where the grid's diagonal has 2400
         Em24_esp_set(0x3200, 100, 0);
         Em24_esp_pos_set(800, 3000, 600);
         Em24_esp_set(0x3200, 0, 0);
@@ -374,7 +376,7 @@ static VOID Em24_mv02_03(VOID)
     {
         Em24_esp_pos_set(400, 1800, 600);
         Em24_esp_set(0x2600, 100, 0);
-        Em24_esp_pos_set(400, 600, 1200);
+        Em24_esp_pos_set(400, 600, 1200);    // y 600 where the grid's diagonal has 2400
         Em24_esp_set(0x2600, 100, 0);
     }
     if (EM24_FREE(G.pEm)->Timer == 6)
@@ -665,5 +667,6 @@ static VOID Em24_esp_pos_rnd(VOID)
 static VOID Em24_esp_set(USHORT Mag, SHORT Dir_y, UCHAR Type)
 {
     Em24_parts = G.pEm->pSin_parts_ptr;
+    // Esp_call packs the effect id, type and magnification into one word
     Esp_call(0x0F000000 | (Type << 16) | Mag, Dir_y, &Em24_parts->Workm, &Em24_esp_pos.Pos);
 }

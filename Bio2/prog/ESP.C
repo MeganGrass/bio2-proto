@@ -30,6 +30,10 @@ ULONG* Esp_dt[32];          // data block per effect id
 ULONG* Esp_mv[32];          // move table per effect id
 ESP_WORK* pEf_work;         // slot being run
 UCHAR Eff_id_buf[16];       // loaded effect ids: 0-7 core, 8-15 room, 0xFF unused
+UCHAR Esp_unk_aa[8];        // unknown; no code names it
+UCHAR Esp_unk_ao[0x10];     // unknown; no code names it
+UCHAR Esp_unk_at[0x88];     // unknown; no code names it
+UCHAR Esp_unk_tz9[4];       // unknown; no code names it
 
 // effect routines (ESP_R.C), indexed by the routine numbers of an effect's move sequence
 VOID (*Esp_tblj[48])() =
@@ -116,6 +120,8 @@ VOID Esp_init_C(VOID)
 
     size = Cd_read(CORE00_ESP, (ULONG*)ESP_CORE_BUF, 1, "CORE00.ESP");
 
+    // the file begins with the effect ids and ends with their offset table, the first effect's
+    // offset in the last word: find the end, the size rounded up to words
     pEnd = (ULONG*)ESP_CORE_BUF;
     pEnd += size >> 2;
     if (size & 3)
@@ -140,6 +146,7 @@ UCHAR Esp_init_R(VOID)
         Espwk[i].Be_flg = 0;
     }
 
+    // unregister the last room's effects: entries 8 on, up to the first 0xFF
     i = 8;
     do
     {
@@ -187,6 +194,8 @@ UCHAR Esp_data_set0(UCHAR* ptr8, ULONG* ptr32, ULONG addr, UCHAR type)
         d0 = *(ULONG*)adr;
         d1 = d0 >> 16;
         d0 &= 0xFFFF;
+        // the move tables follow the data: skip the 8-byte head, d0 animation steps of 8 bytes
+        // and d1 sprite group entries of 4
         adr += (d0 * 2 + d1 + 2) * 4;
         Esp_mv[id] = (ULONG*)adr;
     }
@@ -202,7 +211,7 @@ VOID Esp_data_set1(ULONG* plong, UCHAR* ptr)
     ULONG i;                        // effect
     ULONG j;                        // sprite group entry
     ULONG id;                       // effect id
-    USHORT col;                     // texture column, 64 pixels each, going left
+    USHORT col;                     // texture column, 64 VRAM pixels wide each, going left
     USHORT vramy;                   // next free y in the column
     USHORT cluty;                   // next CLUT line
     ESP_DATA_HDR* pData;            // data block head of the effect
@@ -216,6 +225,8 @@ VOID Esp_data_set1(ULONG* plong, UCHAR* ptr)
         i++;
     } while (i < 8);
 
+    // the textures are stacked in columns from x = 960 leftward, each column 256 lines high; the
+    // CLUTs go one below another at x = 288 from line 480
     col = 15;
     vramy = 0;
     cluty = 0x1E0;
@@ -254,6 +265,7 @@ VOID Esp_data_set1(ULONG* plong, UCHAR* ptr)
         pData->Clut = GetClut(288, cluty);
         *(UCHAR*)&pData->Tpage = GetTPage(0, 0, pTim->prect->x, pTim->prect->y);
 
+        // pV: the V byte of the first sprite group entry, past the head and the animation steps
         j = 0;
         pV = (UCHAR*)(pData->Ndat * 8 + (ULONG)pData) + 9;
         do
@@ -286,12 +298,17 @@ UCHAR Esp_call(ULONG bit, INT dir_y, MATRIX* pmat, VECTOR* svec)
     tp = (UCHAR)(bit >> 16);
     mag = bit & 0xFFFF;
     pData = Esp_dt[id];
+    // an effect's move tables start with eight halfwords, one per type & 7: each the offset in
+    // words, from there, of a table. A table is a word with the number of move groups in its low
+    // half, then the groups: a word with the number of entries in its low half, then that many
+    // ESP_MSEQ entries of 10 words each
     pMove = Esp_mv[id];
     pMove += ((USHORT*)pMove)[tp & 7];
     nseq = *(USHORT*)pMove;
     pMove++;
     sprg_ofs = *(USHORT*)pData * 4 + 4;
 
+    // one slot per group. nseq counts down, so the first slot taken gets the last group
     n = 0;
     do
     {
@@ -326,13 +343,16 @@ found:
         p->Pos_x = 0;
         p->Pos_y = 0;
         p->Pos_z = 0;
+        // a CLUT id has the VRAM line from bit 6 up
         p->Clut = ((ESP_DATA_HDR*)pData)->Clut + ((tp >> 3) << 6);
         p->Tpage = ((ESP_DATA_HDR*)pData)->Tpage;
-        p->pAnmseq = ((ESP_DATA_HDR*)pData)->Anm;
-        p->Anm_time = ((ESP_DATA_HDR*)pData)->Anm[0].Time;
+        p->pAnmseq = ((ESP_DATA_HDR*)pData)->Anmseq;
+        // the slot starts at step 1, held for the Time of step 0
+        p->Anm_time = ((ESP_DATA_HDR*)pData)->Anmseq[0].Time;
         p->Anm_cnt = 1;
         p->pSprg = (ESP_SPRG*)((USHORT*)pData + sprg_ofs);
 
+        // skip nseq - 1 groups, then the count word of the one wanted
         pGrp = pMove;
         for (j = 1; j < nseq; j++)
         {
@@ -407,8 +427,8 @@ found:
         p->Pos_z = 0;
         p->Clut = ((ESP_DATA_HDR*)pData)->Clut + ((tp >> 3) << 6);
         p->Tpage = ((ESP_DATA_HDR*)pData)->Tpage;
-        p->pAnmseq = ((ESP_DATA_HDR*)pData)->Anm;
-        p->Anm_time = ((ESP_DATA_HDR*)pData)->Anm[0].Time;
+        p->pAnmseq = ((ESP_DATA_HDR*)pData)->Anmseq;
+        p->Anm_time = ((ESP_DATA_HDR*)pData)->Anmseq[0].Time;
         p->Anm_cnt = 1;
         p->pSprg = (ESP_SPRG*)((USHORT*)pData + sprg_ofs);
 
@@ -503,6 +523,7 @@ VOID Esp_move(VOID)
     pTop = Espwk;
     pEnd = &Espwk[ESP_MAX];
 
+    // first pass: Routine0 of the running slots
     pEf_work = pTop;
     do
     {
@@ -512,11 +533,13 @@ VOID Esp_move(VOID)
         }
     } while (++pEf_work < pEnd);
 
+    // second pass: start the waiting slots, then update the running ones
     pEf_work = pTop;
     do
     {
         if (pEf_work->Be_flg & 8)
         {
+            // clears bit 3 and flips bit 0, which Esp_call2 leaves clear
             pEf_work->Be_flg ^= 9;
             Esp_tblj[pEf_work->Mseq.Routine0]();
         }
@@ -528,6 +551,13 @@ VOID Esp_move(VOID)
                 pEf_work->m = *pEf_work->pMat;
             }
 
+            // the position, where "m * v" is v turned by m plus m's translation, and R(a) is
+            // the rotation by the angles a. ApplyMatrix takes an SVECTOR, so Mov and Hot are
+            // cut to 16 bits. With bit 7:
+            //     Pos = m * (R(Cdir) * Mov + Hot), so the movement turns with m
+            // Without it:
+            //     Pos = R(Cdir_x, Cdir_y + DirY, Cdir_z) * Mov + m * Hot
+            // so m places only the origin, and its rotation does not turn the movement
             if (pEf_work->Be_flg & 0x80)
             {
                 *ESP_PM_MATW = GsIDMATRIX;
@@ -582,6 +612,8 @@ VOID Esp_move(VOID)
                 pEf_work->Mseq.Speed_z += pEf_work->Mseq.Add_z;
             }
 
+            // when the step's time has run out, move on (unless held) and obey an end or jump
+            // step
             if (pEf_work->Anm_time == 0)
             {
                 if (!(pEf_work->Be_flg & 0x40))

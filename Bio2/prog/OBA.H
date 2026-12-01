@@ -13,23 +13,25 @@
 
 #include "DEF\TYPES.H"
 
-// hit size of a work (pAt_size)
+// hit size of a work (pAt_size). For the player and the enemies the Oba_* routines take it as an
+// upright cylinder whose two radii may differ; the room object routines (OMA.C) take an object's as a
+// box with half sizes W and D along x and z, which is not turned
 struct tagAT_SIZE
 {
-    SHORT Ofs_x;            // offset of the cylinder from the work's position, x
-    SHORT Ofs_y;            // offset of the cylinder, y
-    SHORT Ofs_z;            // offset of the cylinder, z
-    USHORT W;               // radius along one axis
-    USHORT H;               // half height
-    USHORT D;               // radius along the other axis
+    SHORT Ofs_x;            // offset of the centre from the work's position, x
+    SHORT Ofs_y;            // offset of the centre, y
+    SHORT Ofs_z;            // offset of the centre, z
+    USHORT W;               // radius along x: for a turned cylinder, the way the work faces
+    USHORT At_h;            // half height
+    USHORT D;               // radius along z: for a turned cylinder, to the sides
 };
 
 // turned hit offset of a work (pAt_pos)
 struct tagAT_POS
 {
-    SHORT x;                // AT_SIZE.Ofs_x and Ofs_z turned by the work's facing, x
+    SHORT Atw_x;            // AT_SIZE.Ofs_x and Ofs_z turned by the work's facing, x
     SHORT y;                // AT_SIZE.Ofs_y
-    SHORT z;                // the turned offset, z
+    SHORT Atw_z;            // the turned offset, z
     SHORT unk06[3];         // not read; cleared along with an enemy's offset
 };
 
@@ -39,9 +41,12 @@ extern AT_SIZE Oba_unused_at_size;  // unused
 // prototypes
 
 /*
-    tests the hit cylinders of two works against each other and pushes pEm2 out
-    of pEm1 in x and z; returns 1 when they overlapped. When the two radii of a
-    work differ, the radius used depends on the direction to the other work
+    collision of two works: tests their hit cylinders against each other and
+    pushes pEm2 out of pEm1 in x and z; returns 1 when they overlapped. When
+    the two radii of a work differ, the radius used depends on the direction to
+    the other work: W at the work's facing, going to D at a quarter turn from it
+    by the sine or cosine. The direction is worked out with the wrong sign for
+    the heading, so this holds only for a work that faces along x or z
 
     when the two would not have overlapped in y with pEm2 at its height of the
     last frame, an axis on which pEm2 has crossed pEm1's position since that
@@ -73,8 +78,10 @@ VOID Oba_set_ofs(ENEMY_WORK* pEm);
 UCHAR Oba_ck_em(VOID);
 
 /*
-    returns 1 when the point pV, with radius R, is inside the work's hit
-    cylinder
+    returns 1 when the point pV, with radius R, reaches into the work's hit
+    cylinder: its horizontal distance from the axis is below the work's radius
+    plus R, and its height from the centre below the half height plus R. The
+    radius toward the point is found as in Oba_ck_hit. Be_flg is not tested
  */
 ULONG Oba_ck_at(ENEMY_WORK* pEm, VECTOR* pV, USHORT R);
 

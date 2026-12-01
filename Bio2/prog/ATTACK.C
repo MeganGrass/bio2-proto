@@ -10,6 +10,7 @@
 
 #include "DEF\TYPES.H"
 #include <LIBGTE.H>
+#include <ABS.H>
 #include "ATTACK.H"
 #include "EM_SUB.H"
 #include "EM_SUB2.H"
@@ -20,382 +21,55 @@
 #include "SND.H"
 #include "SUB.H"
 
-// the absolute value, without the parentheses around the negated argument
-#define ABS_(x) ((x) > 0 ? (x) : -x)
-#define ABS(x) ((x) >= 0 ? (x) : -(x))
+UCHAR Atk_unk_ad[0xCC];             // unknown; no code names it
+UCHAR Atk_unk_ah[4];                // unknown; no code names it
 
-// hit test of each weapon
+// an absolute value, but without parentheses around the negated argument: given a difference
+// written a - b that is not positive, it yields -a - b instead of b - a. (A product whose
+// first factor is in parentheses, or is a single name, is negated correctly)
+#define ABS_(x) ((x) > 0 ? (x) : -x)
+
+// hit test of each weapon; several weapons share one
 INT (*Atk_ck_tbl[22])() =
 {
-    Atk_ck_front,   // 0  //
-    Atk_ck_circle,  // 1  //
-    Atk_ck_circle,  // 2  //
-    Atk_ck_front,   // 3  //
-    Atk_ck_front,   // 4  //
-    Atk_ck_front,   // 5  //
-    Atk_ck_front,   // 6  //
-    Atk_ck_front,   // 7  //
-    Atk_ck_front,   // 8  //
-    Atk_ck_circle2, // 9  //
-    Atk_ck_circle2, // 10 //
-    Atk_ck_circle2, // 11 //
-    Atk_ck_front,   // 12 //
-    Atk_ck_front,   // 13 //
-    Atk_ck_circle2, // 14 //
-    Atk_ck_circle2, // 15 //
-    Atk_ck_circle2, // 16 //
-    Atk_ck_circle2, // 17 //
-    Atk_ck_circle2, // 18 //
-    Atk_ck_front,   // 19 //
-    Atk_ck_circle2, // 20 //
-    Atk_ck_front    // 21 //
+    Atk_w00,    //  0 // W00
+    Atk_w01,    //  1 // W01
+    Atk_w01,    //  2 // W02
+    Atk_w00,    //  3 // W03
+    Atk_w00,    //  4 // W04
+    Atk_w00,    //  5 // W05
+    Atk_w00,    //  6 // W06
+    Atk_w00,    //  7 // W07
+    Atk_w00,    //  8 // W08
+    Atk_w09,    //  9 // W09
+    Atk_w09,    // 10 // W0A
+    Atk_w09,    // 11 // W0B
+    Atk_w00,    // 12 // W0C
+    Atk_w00,    // 13 // W0D
+    Atk_w09,    // 14 // W0E
+    Atk_w09,    // 15 // W0F
+    Atk_w09,    // 16 // W10
+    Atk_w09,    // 17 // W11
+    Atk_w09,    // 18 // W12
+    Atk_w00,    // 19 // W13
+    Atk_w09,    // 20 // W14
+    Atk_w00     // 21 // W15
 };
 
-// size of each weapon's hit test, for the two player types
-ATK_TBL Atk_range_tbl[2] =
-{
-    // (G.Player.Id & 4) == 0
-    {
-        {
-            { 1000, 0 }, { 1100, 0 }, { 1000, 0 }, { 1000, 0 }, { 1100, 0 }, { 1000, 0 },
-            { 1200, 0 }, { 1000, 0 }, { 1500, 0 }, { 1000, 0 }, { 1000, 0 }, { 1000, 0 },
-            { 1300, 0 }, { 1800, 0 }, { 1000, 0 }, { 1000, 0 }, { 1000, 0 }, { 1000, 0 },
-            { 1000, 0 }, { 1100, 0 }, { 1000, 0 }, { 1000, 0 }
-        }
-    },    // 0 //
-    // (G.Player.Id & 4) != 0
-    {
-        {
-            { 1000, 0 }, { 1100, 0 }, { 1000, 0 }, { 1000, 0 }, { 1100, 0 }, { 1000, 0 },
-            { 1200, 0 }, { 1000, 0 }, { 1500, 0 }, { 1000, 0 }, { 1000, 0 }, { 1000, 0 },
-            { 1300, 0 }, { 1800, 0 }, { 1000, 0 }, { 1000, 0 }, { 1000, 0 }, { 1000, 0 },
-            { 1000, 0 }, { 1100, 0 }, { 1000, 0 }, { 1000, 0 }
-        }
-    }     // 1 //
-};
+#include "DEF\ATK_TBL.H"    // Atk_range_tbl and Atk_dmg_tbl, which lie here in the data
 
-// damage of each weapon by enemy Id, from Id ATK_DMG_ID0. Ids 0x1B-0x1F, 0x24, 0x26, 0x2C-0x2F,
-// 0x36 and 0x37 have all-zero records
-ATK_TBL Atk_dmg_tbl[40] =
-{
-    // Id 0x10
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 0 //
-    // Id 0x11
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 1 //
-    // Id 0x12
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 2 //
-    // Id 0x13
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 3 //
-    // Id 0x14
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 4 //
-    // Id 0x15
-    {
-        {
-            {    0, 0 }, {   12, 0 }, {   24, 0 }, {   10, 0 }, {   10, 0 }, {   24, 0 },
-            {   24, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 5 //
-    // Id 0x16
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 6 //
-    // Id 0x17
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 7 //
-    // Id 0x18
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 8 //
-    // Id 0x19
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 9 //
-    // Id 0x1A
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 10 //
-    // Id 0x1B
-    { { { 0, 0 } } },     // 11 //
-    // Id 0x1C
-    { { { 0, 0 } } },     // 12 //
-    // Id 0x1D
-    { { { 0, 0 } } },     // 13 //
-    // Id 0x1E
-    { { { 0, 0 } } },     // 14 //
-    // Id 0x1F
-    { { { 0, 0 } } },     // 15 //
-    // Id 0x20
-    {
-        {
-            {    0, 0 }, {    5, 0 }, {   20, 0 }, {   10, 0 }, {   10, 0 }, {   24, 0 },
-            {   24, 0 }, {  200, 0 }, {   40, 0 }, {  100, 0 }, {  100, 0 }, {  200, 0 },
-            {   30, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {  100, 0 }, {  200, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 16 //
-    // Id 0x21
-    {
-        {
-            {    0, 0 }, {    2, 0 }, {    2, 0 }, {    2, 0 }, {    2, 0 }, {    2, 0 },
-            {    2, 0 }, {    2, 0 }, {    2, 0 }, {    2, 0 }, {    2, 0 }, {    2, 0 },
-            {    2, 0 }, {    2, 0 }, {    2, 0 }, {    2, 0 }, {    2, 0 }, {    2, 0 },
-            {    2, 0 }, {    2, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 17 //
-    // Id 0x22
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {  200, 0 }, {   40, 0 }, {  200, 0 }, {   50, 0 }, {   50, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  200, 0 }, {   50, 0 }, {   50, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 18 //
-    // Id 0x23
-    {
-        {
-            {    0, 0 }, {    7, 0 }, {   30, 0 }, {    7, 0 }, {    7, 0 }, {   21, 0 },
-            {   21, 0 }, {   50, 0 }, {   30, 0 }, {   70, 0 }, {   30, 0 }, {   30, 0 },
-            {    8, 0 }, {   50, 0 }, {    8, 0 }, {   70, 0 }, {   30, 0 }, {   30, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 19 //
-    // Id 0x24
-    { { { 0, 0 } } },     // 20 //
-    // Id 0x25
-    {
-        {
-            {    0, 0 }, {    6, 0 }, {   24, 0 }, {   10, 0 }, {   10, 0 }, {   24, 0 },
-            {   24, 0 }, {  200, 0 }, {   36, 0 }, {  100, 0 }, {   50, 0 }, {  200, 0 },
-            {   10, 0 }, {  100, 0 }, {   10, 0 }, {  100, 0 }, {   50, 0 }, {  200, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 21 //
-    // Id 0x26
-    { { { 0, 0 } } },     // 22 //
-    // Id 0x27
-    {
-        {
-            {    0, 0 }, {    7, 0 }, {   30, 0 }, {   12, 0 }, {   12, 0 }, {   28, 0 },
-            {   28, 0 }, {   50, 0 }, {   38, 0 }, {   40, 0 }, {   40, 0 }, {   70, 0 },
-            {    8, 0 }, {   50, 0 }, {    8, 0 }, {   40, 0 }, {   40, 0 }, {   70, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 23 //
-    // Id 0x28
-    {
-        {
-            {    0, 0 }, {    7, 0 }, {   30, 0 }, {    6, 0 }, {    6, 0 }, {   18, 0 },
-            {   18, 0 }, {   50, 0 }, {   38, 0 }, {   40, 0 }, {   40, 0 }, {   70, 0 },
-            {    8, 0 }, {   50, 0 }, {    8, 0 }, {   40, 0 }, {   40, 0 }, {   70, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 24 //
-    // Id 0x29
-    {
-        {
-            {    0, 0 }, {    7, 0 }, {   30, 0 }, {   14, 0 }, {   14, 0 }, {   25, 0 },
-            {   25, 0 }, {  200, 0 }, {   40, 0 }, {   50, 0 }, {  100, 0 }, {  200, 0 },
-            {   10, 0 }, {   80, 0 }, {   15, 0 }, {   50, 0 }, {  100, 0 }, {  200, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 25 //
-    // Id 0x2A
-    {
-        {
-            {    0, 0 }, {    7, 0 }, {   30, 0 }, {   10, 0 }, {   10, 0 }, {   20, 0 },
-            {   20, 0 }, {  200, 0 }, {   30, 0 }, {   50, 0 }, {  100, 0 }, {  200, 0 },
-            {   10, 0 }, {   80, 0 }, {   15, 0 }, {   50, 0 }, {  100, 0 }, {  200, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 26 //
-    // Id 0x2B
-    {
-        {
-            {    0, 0 }, {    4, 0 }, {   16, 0 }, {   10, 0 }, {   10, 0 }, {   20, 0 },
-            {   20, 0 }, {  200, 0 }, {   30, 0 }, {   50, 0 }, {  200, 0 }, {  100, 0 },
-            {   10, 0 }, {   80, 0 }, {   10, 0 }, {   50, 0 }, {  200, 0 }, {  100, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 27 //
-    // Id 0x2C
-    { { { 0, 0 } } },     // 28 //
-    // Id 0x2D
-    { { { 0, 0 } } },     // 29 //
-    // Id 0x2E
-    { { { 0, 0 } } },     // 30 //
-    // Id 0x2F
-    { { { 0, 0 } } },     // 31 //
-    // Id 0x30
-    {
-        {
-            {    0, 0 }, {    7, 0 }, {   30, 0 }, {   15, 0 }, {   15, 0 }, {   28, 0 },
-            {   28, 0 }, {   50, 0 }, {   40, 0 }, {   40, 0 }, {   70, 0 }, {   40, 0 },
-            {    8, 0 }, {   50, 0 }, {    8, 0 }, {   40, 0 }, {   70, 0 }, {   40, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 32 //
-    // Id 0x31
-    {
-        {
-            {    0, 0 }, {    9, 0 }, {   36, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {   60, 0 }, {   38, 0 }, {   50, 0 }, {   50, 0 }, {   80, 0 },
-            {    8, 0 }, {   48, 0 }, {    8, 0 }, {   50, 0 }, {   50, 0 }, {   80, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 33 //
-    // Id 0x32
-    {
-        {
-            {    0, 0 }, {    9, 0 }, {   36, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {   40, 0 }, {   30, 0 }, {   90, 0 }, {   60, 0 }, {   60, 0 },
-            {    8, 0 }, {   60, 0 }, {   10, 0 }, {   90, 0 }, {   60, 0 }, {   60, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 34 //
-    // Id 0x33
-    {
-        {
-            {    0, 0 }, {    9, 0 }, {   36, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {   40, 0 }, {   30, 0 }, {   90, 0 }, {   60, 0 }, {   60, 0 },
-            {    8, 0 }, {   60, 0 }, {   10, 0 }, {   90, 0 }, {   60, 0 }, {   60, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 35 //
-    // Id 0x34
-    {
-        {
-            {    0, 0 }, {    9, 0 }, {   36, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {   60, 0 }, {   30, 0 }, {   60, 0 }, {   60, 0 }, {   90, 0 },
-            {   10, 0 }, {   40, 0 }, {    8, 0 }, {   60, 0 }, {   60, 0 }, {   90, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 36 //
-    // Id 0x35
-    {
-        {
-            {    0, 0 }, {    9, 0 }, {   36, 0 }, {    5, 0 }, {    5, 0 }, {   15, 0 },
-            {   15, 0 }, {   60, 0 }, {   30, 0 }, {   60, 0 }, {   60, 0 }, {   90, 0 },
-            {   10, 0 }, {   40, 0 }, {    8, 0 }, {   60, 0 }, {   60, 0 }, {   90, 0 },
-            {  400, 0 }, {   20, 0 }, {    0, 0 }, {  100, 0 }
-        }
-    },    // 37 //
-    // Id 0x36
-    { { { 0, 0 } } },     // 38 //
-    // Id 0x37
-    { { { 0, 0 } } }      // 39 //
-};
+// the hit enemy's Routine_2 (height of the hit), by G.Player.Be_flg >> 29: aiming down (1)
+// gives 0 low, level (2) gives 1, up (4) gives 2
+UCHAR Atk_rtn2_tbl[8] = { 7, 0, 1, 7, 2, 0, 0, 0 };
 
-// the hit enemy's Routine_2, by G.Player.Be_flg >> 29
-UCHAR Atk_rtn2_tbl[8] =
-{
-    7,      // 0 //
-    0,      // 1 //
-    1,      // 2 //
-    7,      // 3 //
-    2,      // 4 //
-    0,      // 5 //
-    0,      // 6 //
-    0       // 7 //
-};
-
-// damage of each blast kind
-USHORT Blast_damage[11] =
-{
-    10,     // 0 //
-    20,     // 1 //
-    1000,   // 2 //
-    1000,   // 3 //
-    1000,   // 4 //
-    50,     // 5 //
-    100,    // 6 //
-    200,    // 7 //
-    300,    // 8 //
-    1000,   // 9 //
-    0       // 10 //
-};
+// damage of each blast kind, to the player as to an enemy
+USHORT Blast_damage[11] = { 10, 20, 1000, 1000, 1000, 50, 100, 200, 300, 1000, 0 };
 
 // the hit enemy's Routine_1 for each blast kind
-UCHAR Blast_rtn[11] =
-{
-    3,      // 0 //
-    3,      // 1 //
-    9,      // 2 //
-    10,     // 3 //
-    11,     // 4 //
-    14,     // 5 //
-    15,     // 6 //
-    16,     // 7 //
-    17,     // 8 //
-    18,     // 9 //
-    20      // 10 //
-};
+UCHAR Blast_rtn[11] = { 3, 3, 9, 10, 11, 14, 15, 16, 17, 18, 20 };
 
 static ULONG Blast_range;   // distance of the nearest enemy a hit test has accepted; the radius of a blast
-static SVECTOR Atk_vec;     // work vector of the hit tests
+static SVECTOR Atk_vec;     // set by Atk_w00: the point 650 ahead of the player, relative to him
 static ULONG Atk_unused;    // unused
 
 INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
@@ -412,12 +86,12 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
     ATK_ENT* pTbl;                  // range table entries of the player's type
     ATK_ENT* pDmg;                  // damage table entries of the hit enemy's Id
     VECTOR* pHitPos;                // position of the chosen enemy
-    INT dy;                         // height difference to the chosen enemy
+    INT dy;                         // height difference to the chosen enemy, as ABS_ gives it
     LONG* pPlY;                     // pointer to G.Player.Pos_y; pPlY[-1] is Pos_x
     USHORT range;                   // size given to this weapon's hit test
-    INT side;                       // horizontal offset to the enemy along the collision edge's axis
-    INT width;                      // distance to the collision edge along that axis
-    UCHAR k;                        // sign of the slope comparison, -1 when the enemy is above
+    INT side;                       // offset from the player to the enemy along the axis across the entry's near edge
+    INT width;                      // offset from the player to that edge along the same axis
+    UCHAR k;                        // factor of the slope comparison: 1, or -1 (stored as 255) for a higher enemy
 
     G.Player.Be_flg &= 0x1FFFFFFF;
     G.Player.Be_flg |= G.Player.Status_flg << 16;
@@ -425,6 +99,7 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
     {
         return 0;
     }
+    // list the slots in use, filling the list from its end
     pT = G.Enemy;
     n = cnt = G.Enemy_num;
     for (i = 0; i < 20; i++, pT++)
@@ -438,6 +113,8 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
             break;
         }
     }
+    // a hit test accepts only an enemy nearer than the last one accepted, so the last accepted
+    // is the nearest. The loop takes list[0] first and then the rest from the end
     Blast_range = 0x7FFFFFFF;
     pT = &G.Enemy[list[0]];
     bit = G.Player.Id & 4;
@@ -473,10 +150,16 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
         {
             return 0;
         }
+        // shooting up or down: an entry with Type bit 10 on the line from the player to a point
+        // 5000 past the enemy (Line_ck_ahead, which stores it) can hide him. bug: when the
+        // enemy is not below the player, ABS_ gives minus the sum of the two heights instead of
+        // their difference
         pPlY = &G.Player.Pos_y;
         dy = ABS_(pHit->Pos_y - *pPlY);
         if (dy > 500 && Line_ck_ahead(pHitPos))
         {
+            // pick the edge of the entry by the direction from the player toward it. The case
+            // for 0 also serves 0xF00, a player inside the entry's x and z ranges
             switch ((SHORT)Sca_get_side_dir((VECTOR*)(pPlY - 1), &Ofs, G.pEm->pSca_hit_data))
             {
             case 0x800:
@@ -501,9 +184,17 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
                 side = pHit->Pos_x - pPlY[-1];
                 break;
             }
+            // width / side is the part of the way to the enemy at which a straight line to him
+            // passes the edge, so |height difference * width / side| is how far that line has
+            // risen or dropped there; both sides of the comparison are multiplied by |side|.
+            // For an enemy not above, the hit is refused when that exceeds 2500. For a higher
+            // one h is the ABS_ value (wrong as above) less 3420. bug: k is unsigned, so -1
+            // is 255 and does not reverse the comparison. It multiplies both sides by 255
+            // (which can overflow), and the hit is refused when the rise at the edge
+            // exceeds |h|
             {
                 INT h;              // height limit of the sight line
-                INT a;              // scaled height difference
+                INT a;              // left side of the comparison
 
                 h = 2500;
                 k = 1;
@@ -518,6 +209,7 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
                 }
             }
         }
+        // keep only BUSY of the flags; Blast_range now holds the distance of this enemy
         pHit->Damage_flg &= DAMAGE_FLG_BUSY;
         if ((Wep == 8 && Blast_range < 3000) || Wep == 7)
         {
@@ -539,6 +231,8 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
         }
         pHit->Routine_3 = 0;
         pHit->Routine_2 = Atk_rtn2_tbl[G.Player.Be_flg >> 29];
+        // a low hit on an enemy below the player, or a high hit on one above, counts as level
+        // (y points down)
         if (G.Player.Pos_y < pHit->Pos_y && pHit->Routine_2 == 0)
         {
             pHit->Routine_2 = 1;
@@ -572,17 +266,20 @@ INT Weapon_at_ck(UCHAR Wep, SVECTOR* pPos)
     return 0;
 }
 
-INT Atk_ck_front(INT Range, ENEMY_WORK* pEm)
+INT Atk_w00(INT Range, ENEMY_WORK* pEm)
 {
-    SVECTOR v0;                     // first near corner of the strip
-    SVECTOR v1;                     // second near corner
-    SVECTOR v2;                     // first far corner
-    SVECTOR v3;                     // second far corner
+    SVECTOR v0;                     // point on one side line of the first strip
+    SVECTOR v1;                     // point on its other side line
+    SVECTOR v2;                     // point on one side line of the second strip
+    SVECTOR v3;                     // point on its other side line
     INT r;                          // the enemy's hit radius
     SHORT* pDir;                    // the player's heading
 
     pDir = &G.Player.Cdir_y;
     r = pEm->pAt_size->W;
+    // each strip is given by one point on either side line: (ahead, sideways) = (50, +-(r + 200))
+    // and (650, +-(r + Range)), turned to the heading. The side lines run along the heading, so
+    // only the sideways values count; the strip's near end is at Atk_vec, 650 ahead
     Atk_vec.vx = 50;
     Atk_vec.vy = 0;
     Atk_vec.vz = r + 200;
@@ -605,12 +302,14 @@ INT Atk_ck_front(INT Range, ENEMY_WORK* pEm)
 
 INT Atk_ck_strip(SVECTOR* pA, SVECTOR* pB, ENEMY_WORK* pEm)
 {
-    INT x;                          // x difference
-    INT z;                          // z difference
+    INT x;                          // enemy relative to the player, x
+    INT z;                          // enemy relative to the player, z
     ULONG d;                        // distance in x/z
 
     x = pEm->Pos_x - G.Player.Pos_x;
     z = pEm->Pos_z - G.Player.Pos_z;
+    // the first two tests are the side lines through pA and pB, the third the near end line
+    // through Atk_vec, parallel to pA - pB
     if (Atk_cross(Atk_vec.vx, Atk_vec.vz, x - pA->vx, z - pA->vz) > 0)
     {
         return 0;
@@ -632,7 +331,7 @@ INT Atk_ck_strip(SVECTOR* pA, SVECTOR* pB, ENEMY_WORK* pEm)
     return 0;
 }
 
-INT Atk_ck_circle(USHORT Range, ENEMY_WORK* pEm, SVECTOR* pPos)
+INT Atk_w01(USHORT Range, ENEMY_WORK* pEm, SVECTOR* pPos)
 {
     VECTOR Vec[2];                  // unused
     INT x;                          // x difference
@@ -655,7 +354,7 @@ INT Atk_ck_circle(USHORT Range, ENEMY_WORK* pEm, SVECTOR* pPos)
     return 0;
 }
 
-INT Atk_ck_circle2(USHORT Range, ENEMY_WORK* pEm, SVECTOR* pPos)
+INT Atk_w09(USHORT Range, ENEMY_WORK* pEm, SVECTOR* pPos)
 {
     INT x;                          // x difference
     INT z;                          // z difference
@@ -734,6 +433,7 @@ ULONG Em_atk_flg_set(INT Len)
     z = G.Player.Pos_z - pEm->Pos_z;
     pEm->Be_flg &= 0x1FFFFFFF;
     n = y / 1800;
+    // n of 0 or 1 (one unsigned comparison)
     if ((UINT)n < 2)
     {
         G.pEm->Be_flg |= 0x40000000;
@@ -791,7 +491,7 @@ UCHAR Blast_in_range(ENEMY_WORK* em, VECTOR* pos)
 
     if (SquareRoot0(x * x + z * z) < Blast_range)
     {
-        INT h = em->pAt_size->H + Blast_range;  // half height that counts as a hit
+        INT h = em->pAt_size->At_h + Blast_range;  // half height that counts as a hit
         INT y = em->pAt_pos->y + em->Pos_y - pos->vy;  // height difference to pos
 
         if (-h < y && y < h)
@@ -829,6 +529,7 @@ UCHAR Blast_ck(USHORT r, VECTOR* pos, UCHAR kind)
         pw++;
     }
 
+    // the player first: his damage routine (Routine_1) is 2, or 3 with the blast behind him
     pw = (ENEMY_WORK*)&G.Player;
     if (Oba_ck_at(pw, pos, r))
     {
@@ -867,6 +568,7 @@ UCHAR Blast_ck(USHORT r, VECTOR* pos, UCHAR kind)
     {
         em = list[--num];
 
+        // skip the enemy whose first part's matrix is the running effect's parent
         if (&em->pSin_parts_ptr->Workm == pEf_work->pMat)
         {
             continue;

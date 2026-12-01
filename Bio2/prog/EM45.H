@@ -21,19 +21,20 @@
     per-frame routine of the character with id 0x45: stores the distance to the
     player in SPL_DIST, applies falling, searches the route to the player, runs
     the Routine_0 routine, then the collision, neck, sound and shadow work. While
-    STOP_ENEMY_MOVE or Sc_id bit 5 is set, only the shadow is drawn
+    STOP_ENEMY_MOVE or Type bit 5 is set, only the shadow is drawn
  */
 static VOID Em45(VOID);
 
 /*
-    sets up the character, with Life -1, and starts its first motion; with Sc_id
-    bit 6 set it starts in Routine_0 4, Routine_1 6
+    sets up the character: Life -1, hit size, shadow, neck (it looks at the
+    player) and the first frame of motion 2. With Type bit 6 set it starts in
+    Routine_0 4, Routine_1 6
  */
 static VOID Em45_Init(VOID);
 
 /*
-    runs the move type of Sc_id, then sets the attack flags of the character with
-    Em_atk_flg_set(3000)
+    runs the move type of the work's Type, then rewrites Be_flg bits 29-31, the
+    bits Weapon_at_ck compares with the player's, with Em_atk_flg_set(3000)
  */
 static VOID Em45_Move(VOID);
 

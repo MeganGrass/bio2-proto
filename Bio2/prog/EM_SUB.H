@@ -19,12 +19,15 @@
 // floor shadow work: the Kage member of the player and enemy works
 struct tagKAGE_WORK
 {
-    // unknown. The player's routines store 0 in it; during climbs em10 stores 1140 and em20 0xC1C,
-    // and both store 0 afterwards
+    // unknown, no read found. The player's routines store 0 in it. Some enemy routines (em10,
+    // em20, em25, em2B) store a value such as 1140 while changing floor or surface, and 0 later
     USHORT unk00;
     UCHAR unk02[2];             // unknown
-    SHORT unk04;                // unknown; em27 stores a half size here that MulKage does not read
-    SHORT unk06;                // unknown; em27 stores unk04 + 100 here
+    // unk04 and unk06: unknown, MulKage does not read them. em25, em27, em29 and em2B store a
+    // size in unk04 and that size + 100 in unk06 before placing the shadow (em25 and em2B can
+    // store 0 in both)
+    SHORT unk04;                // see above
+    SHORT unk06;                // see above
     SHORT Off_x;                // offset of the shadow from the work, x
     SHORT Off_z;                // offset of the shadow from the work, z
     SHORT Half_x;               // half size, x
@@ -40,14 +43,33 @@ struct tagKAGE_WORK
  */
 struct tagENEMY_WORK
 {
-    ULONG Be_flg;               // bit 0: slot in use
+    // bits of an enemy (the player also uses bits 10 and 14 for its own purposes, PLAYER.H):
+    //   0x1         slot in use
+    //   0x2         Oba_ck_hit does not test it against another work
+    //   0x4         Oba_ck_hit does not test it as the work to be pushed
+    //   0x8         Sca_ck_hit does no room collision for it
+    //   0x10        the last Sca_ck_hit called a collision shape handler
+    //   0x20        the last Sca_ck_hit found, at its point, an entry with Type bit 7 that its
+    //               Attr did not select
+    //   0x40        Oma_ck_oba and Oma_pull (room objects) skip it
+    //   0x800       the model is drawn scaled by Size
+    //   0x1000      Oba_ck_hit leaves a pair alone when both works have it
+    //   0x2000      uses the second set of enemy sounds (Snd_se_enem)
+    //   0x8000      waiting: placed at the enemy limit, not yet in use (Sce_em_wait_set)
+    //   0x20000000, 0x40000000, 0x80000000: a weapon aimed down, level or up can hit it. In the
+    //               player's work Weapon_at_ck puts the player's aim there (PL_STAT_AIM_*)
+    ULONG Be_flg;               // the bits above
+    // routine numbers, each level selecting within the one above. In the enemy and character
+    // routines Routine_0 is usually 0 set-up, 1 normal, 2 damage, 3 death, 4 scripted
     UCHAR Routine_0;            // routine number, top level
     UCHAR Routine_1;            // routine number, second level
     UCHAR Routine_2;            // routine number, third level
     UCHAR Routine_3;            // routine number, fourth level
     UCHAR Id;                   // enemy or character type id
-    UCHAR Sc_id;                // sub type and flags of the type's routines
-    UCHAR At_obj_no;            // object model touched; also cleared with At_sce_no as one halfword
+    UCHAR Type;                 // sub type and flags of the type's routines
+    // Ob_model[] number of the room object whose hit area it overlapped (Oma_ck_oba), 0xFF none.
+    // Sce_work_clr_at sets it and At_sce_no to 0xFF as one halfword
+    UCHAR At_obj_no;            // room object touched
     UCHAR At_sce_no;            // AOT the work was found in
     UCHAR Work_no;              // work number; script member 7 is the word that starts here
     UCHAR At_em_no;             // not accessed by name
@@ -67,7 +89,7 @@ struct tagENEMY_WORK
     UCHAR unk046[2];            // unknown
     MATRIX Workm;               // world matrix
     SHORT Cdir_x;               // rotation about x
-    SHORT Cdir_y;               // heading; also read unsigned
+    SHORT Cdir_y;               // heading, 0x1000 = one turn (Direction_ck); also read unsigned
     SHORT Cdir_z;               // rotation about z
     UCHAR unk06E[2];            // unknown
     ULONG Poly_rgb;             // model packet colour
@@ -78,7 +100,7 @@ struct tagENEMY_WORK
     UCHAR Clut;                 // CLUT number of the model
     UCHAR nFloor;               // floor number
     UCHAR Parts_num;            // number of body parts
-    KAN_HEAD* pKan_t_ptr;       // motion data
+    KAN_HEAD* pKan_t_ptr;       // main motion data
     SHORT Water;                // water surface height under the work, 0 = none; cleared after the
                                 // work's routine
     UCHAR unk08A[2];            // unknown
@@ -88,7 +110,8 @@ struct tagENEMY_WORK
     UCHAR Sca_info;             // from the last entry Sca_ck_hit or Sca_ck_type matched: bits 4-7
                                 // the direction toward it (Sca_get_side_dir >> 4), bit 3 set, bits
                                 // 0-1 its Type bits 0-1; Sca_ck_hit first clears bits 0-3
-    UCHAR Root_ck_cnt;          // count and flag of the route search
+    // route search (Root_ck): bits 0-6 count down to the next search, bit 7 turns searching off
+    UCHAR Root_ck_cnt;          // route search countdown and switch
     UCHAR unk092;               // cleared when the work is set up
     // flags. DAMAGE_FLG_BUSY is set while the work reacts to a hit and during climbs and drops;
     // while it is set a hit gives no new damage or reaction. For enemies, Weapon_at_ck and Blast_ck
@@ -98,10 +121,12 @@ struct tagENEMY_WORK
     UCHAR Damage_flg;
     UCHAR Move_no;              // motion number
     UCHAR Move_cnt;             // motion frame counter
-    UCHAR unk096;               // unknown
-    UCHAR Model_type;           // second key of Emd_load
+    UCHAR unk096;               // only ever cleared (some enemy routines and Pl_sce06)
+    // how Emd_load lays out the model data (from the placement record; Sce_em_set can clear it):
+    // 1 puts the model over the file's sub motion data, 2 takes the player's main motion data
+    UCHAR Model_type;           // model data layout
     USHORT Status_flg;          // status flags (script member 0x11)
-    SHORT Life;                 // health
+    SHORT Life;                 // health; an enemy below 0 counts as dead
     SHORT Timer0;               // timer of the running routine
     UCHAR unk09E;               // routine's counter, flag or saved result; Plc_neck's yaw step
     UCHAR unk09F;               // routine's counter, flag or saved result; Plc_neck's pitch step
@@ -131,14 +156,16 @@ struct tagENEMY_WORK
     UCHAR Neck_flg;             // neck turn flags
     UCHAR Neck_no;              // body part that is the neck
     SHORT Ground;               // floor height under the work
-    SHORT Dest_x;               // destination of the script walk, x
-    SHORT Dest_z;               // destination of the script walk, z
+    SHORT Dest_x;               // point to walk to, x (scripts, Root_ck, Sight_ck_pl)
+    SHORT Dest_z;               // point to walk to, z
     // fall state: bit 15 falling, bits 13-14 floors dropped less one, bits 0-12 time
     USHORT Down_cnt;
     UCHAR At_hit_flg;           // AT_HIT_FLG_* bits: who has pushed the work
     UCHAR Set_flg_no;           // room flag set when a script walk or turn arrives
     USHORT Sce_flg;             // script flags (script member 0x10)
-    UCHAR Em_set_flg;           // number from the placement record, index into G.SaveData.Shitai
+    // flag number from the placement record (0xFF none): the enemy's bit in Enemy_flg or
+    // Enemy_flg2, set by enemy death routines, and its index into G.SaveData.Shitai
+    UCHAR Em_set_flg;           // flag number
     UCHAR unk1C7;               // unknown
     SHORT Sce_free0;            // free word of the script routines
     SHORT Sce_free1;            // free word of the script routines
@@ -152,14 +179,17 @@ struct tagENEMY_WORK
     UCHAR unk1F1[3];            // unknown
 };
 
-// the colour and code word of a shadow quad, and the colour a shadow turns into as a pool of blood
+// the colour and code word of a shadow quad (red in the low byte, then green, blue and the GPU
+// code), and the colour a shadow turns into as a pool of blood. The quad is subtracted from the
+// picture behind it, so this colour, which takes little red away, leaves a red stain
 #define KAGE_RGB(prim)      (*(ULONG*)&(prim).r0)
 #define KAGE_BLOOD_RGB      0x00FFFF38
 
-// nonzero when lo <= v <= hi
+// nonzero when lo <= v <= hi (lo <= hi)
 #define IN_RANGE(v, lo, hi)    ((UINT)((v) - (lo)) <= (hi) - (lo))
 
-// Neck_flg bits
+// Neck_flg bits. Rot_neck (PL_WEP) acts on all of them, Rot_neck_em only on NECK_FLG_DISABLE
+// and NECK_FLG_LOCK_BODY_YAW
 #define NECK_FLG_DISABLE         (1UL << 0)  // the neck is not turned
 #define NECK_FLG_LOCK_BODY_YAW   (1UL << 1)  // the yaw follows the body, not the target
 #define NECK_FLG_CUSTOM_TARGET   (1UL << 2)  // look at the point Neck_point_x, y, z
@@ -179,12 +209,20 @@ struct tagENEMY_WORK
 #define DAMAGE_FLG_HEAVY    (1UL << 6)  // hit by weapon 7, or by weapon 8 within 3000
 #define DAMAGE_FLG_BEHIND   (1UL << 7)  // hit from behind
 
-// Sce_flg bits of the scripted routines
+// Sce_flg bits of the scripted routines. PL_SCE.H names the two named here PLC_END_LOOP and
+// PLC_TWICE for the player. Besides them:
+//   0x1, 0x2    hold foot 0, foot 1 in place (Foot_set_pl)
+//   0x10        run the scripted routine on every other call (Spl_Scenario, Pl_Scenario)
+//   0x20        toggled by every such call; with 0x10, the routine runs while it is clear
+//   0x40        a motion playing routine (Spl_sce00 to 03) starts without easing
+//   0x80        a motion playing routine plays the motion backwards
 #define SCE_FLG_HOLD_STEP   (1UL << 2)  // at the end of the routine start its looping form
 #define SCE_FLG_DUAL_MOVE   (1UL << 3)  // the motion routines advance the motion a second time
 
 /*
-    returns the direction from the first x/z point to the second, 0-0xFFF
+    returns the heading from the first x/z point to the second, 0-0xFFF
+    (0x1000 = one turn). 0 points along +x, 0x400 along -z, 0x800 along -x and
+    0xC00 along +z, as Cdir_y does. Two equal points give 0x400
     declared without a parameter list outside EM_SUB.C: those callers pass their
     arguments unconverted
  */
@@ -195,13 +233,14 @@ INT Direction_ck();
 #endif
 
 /*
-    returns nonzero when pT faces within a quarter turn of the way G.pEm faces
+    returns 1 when pT faces within a quarter turn of the way G.pEm faces, else
+    0. When G.pEm faces pT, 1 means that pT has its back to G.pEm
  */
 INT Cdir_ck(ENEMY_WORK* pT);
 
 /*
-    returns nonzero when pEm's heading is within a quarter turn of the direction
-    from x/z to pEm
+    returns 1 when pEm's heading is within a quarter turn of the direction from
+    x/z to pEm, else 0. 1 means the point x/z is behind pEm
     declared without a parameter list outside EM_SUB.C, as Direction_ck
  */
 #ifndef EM_SUB_C
@@ -211,15 +250,16 @@ INT Cdir_ck2(ENEMY_WORK* pEm, SHORT x, SHORT z);
 #endif
 
 /*
-    returns the distance from G.pEm to pPos. When it is within Len and the
-    target direction is within Add_dir of the heading, bit 31 is set in the
-    result
+    reach test: returns the x/z distance from G.pEm to pPos. Bit 31 is also set
+    (the result is then negative) when the distance is at most Len and pPos lies
+    within Add_dir of the heading (from -Add_dir up to, not including, Add_dir)
  */
 LONG Goto00_len_ck(SHORT Len, INT Add_dir, VECTOR* pPos);
 
 /*
-    turns G.pEm toward pPos by at most Add_dir; a negative Add_dir turns away
-    from it
+    turns G.pEm toward pPos by Add_dir, ending exactly on its direction when
+    that is within Add_dir. A negative Add_dir turns by -Add_dir toward the
+    opposite direction, so that G.pEm ends up facing away from pPos
     declared without a parameter list outside EM_SUB.C, as Direction_ck
  */
 #ifdef EM_SUB_C
@@ -229,13 +269,16 @@ VOID Goto00();
 #endif
 
 /*
-    returns the turn needed to face pPos: 0 when it is within Turn of the
-    heading, else Turn or -Turn
+    returns the step to add to G.pEm's heading to turn toward pPos, without
+    turning it: 0 when pPos is within Turn of the heading (from -Turn up to, not
+    including, Turn), else Turn or -Turn, whichever is the shorter way. With a
+    negative Turn it never returns 0, and when pPos is more than -Turn off both
+    the heading and its opposite, the step turns away from pPos
  */
 INT Goto00_ck(VECTOR* pPos, INT Turn);
 
 /*
-    does what Goto00_ck does, toward a given direction
+    does what Goto00_ck does, toward the heading Dir
  */
 INT Goto01_ck(INT Dir, INT Turn);
 
@@ -260,31 +303,41 @@ INT Goto00_xz_ck(SHORT x, SHORT z, SHORT Add_dir);
 #endif
 
 /*
-    sets the base position of G.pEm from its position and the current frame's
-    null point, and copies it to pEm
+    prepares a motion that moves a work along the motion's null point (a point
+    stored in every frame record, JOINT.H): the base position is where the null
+    point's origin has to lie for the current frame's null point, turned by
+    G.pEm's heading, to fall on G.pEm. Computes it in x and z from G.pEm and its
+    pKan_t_ptr / pSeq_t_ptr, stores it in G.pEm and copies it to pEm, so that two
+    works can move from the same base
  */
 VOID Set_base_pos(ENEMY_WORK* pEm);
 
 /*
-    sets x and z of pEm to its base position plus the null point turned by its
-    heading; the null point is read from Kan and Seq at the motion and frame of
-    G.pEm
+    moves pEm along the null point: sets its x and z to its base position plus
+    the null point turned by its heading. The null point is read from Kan and
+    Seq at the motion number and frame of G.pEm
  */
 VOID Null_pos_set(ENEMY_WORK* pEm, UCHAR* Kan, ULONG* Seq);
 
 /*
-    reads x and z of the null point of the current frame of G.pEm (the pEm
-    argument is not used); for a frame between keys, that of the next key frame
+    stores x and z of the null point of G.pEm's current motion frame (Move_no,
+    Move_cnt) of the skeleton data Kan and sequence data Seq in pSv; vy is not
+    set. For a frame between keys, takes the next key frame's. The pEm argument
+    is not used
  */
 VOID get_null_pos(ENEMY_WORK* pEm, UCHAR* Kan, ULONG* Seq, SVECTOR* pSv);
 
 /*
-    advances G.Random and returns a random byte
+    advances the random generator, whose state is the low 16 bits of G.Random,
+    and returns a random number from 0 to 255
  */
 INT Rnd(VOID);
 
 /*
-    sets up a shadow work: both primitives, offset and half size
+    sets up a shadow work: its offset and half size, and its two primitives, a
+    textured quad that is subtracted from the picture behind it, with the colour
+    word Color. Where the shadow picture and its CLUT lie in VRAM is computed
+    from G.Player.Tpage and Clut, for every work
     declared without a parameter list outside EM_SUB.C, as Direction_ck
  */
 #ifdef EM_SUB_C
@@ -294,27 +347,33 @@ VOID Kage_work_set();
 #endif
 
 /*
-    places the shadow quad under G.pEm at height Ground and, when G.pEm is in
-    the region of G.Cccut, links it into the ordering table
+    draws the shadow pK under G.pEm: a quad flat at height Ground, turned to
+    G.pEm's heading. Only when G.pEm's x/z is inside the region of the cut being
+    drawn (G.Cccut) is the quad projected and linked into the ordering table
  */
 VOID MulKage(KAGE_WORK* pK, INT Ground);
 
 /*
-    plays the enemy sounds flagged in bits 22-31 of the current sequence word
+    plays the sounds of G.pEm's current motion frame: for each set bit 22 + n of
+    the frame word (pNow_seq), enemy sound n (Snd_se_enem)
  */
 VOID Em_seq_sound(VOID);
 
 /*
-    binds the room's motion data to the player (mask bit 0) and to enemy slots
-    (the higher bits of each record's mask). The slot counter runs on from one
-    record to the next
+    hands the room's own motion data out to the player (bit 0 of a record's
+    mask) and to enemy slots (the higher bits). The slot counter is not reset
+    between records: a record's mask bits continue from the slot where the
+    previous record's bits ended. The record count is not checked for 0
  */
 VOID Rbj_set(VOID);
 
 /*
-    turns the neck part of G.pEm toward the player's neck part, or, when
-    NECK_FLG_LOCK_BODY_YAW is set, back to the part's own angle, and builds the
-    part's matrix. Does nothing when NECK_FLG_DISABLE is set
+    per frame, makes G.pEm look at the player: turns its neck part toward the
+    player's neck part by at most the part's turn step per call, within its
+    largest turns, and builds the part's matrix. With NECK_FLG_LOCK_BODY_YAW set
+    the wanted yaw is the motion's own, so the added yaw returns to 0 (while
+    that yaw is within the largest turn), and the pitch (about z) turns level.
+    Does nothing when NECK_FLG_DISABLE is set
  */
 VOID Rot_neck_em(VOID);
 
@@ -332,7 +391,7 @@ INT Em_id_count();
 
 /*
     returns the index of the first enemy slot in use. No value is returned when
-    no slot is in use
+    no slot is in use. Not called
  */
 UCHAR Em_first_no(VOID);
 

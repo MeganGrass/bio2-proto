@@ -100,6 +100,7 @@ ULONG Evt_end(SCE_TASK* pSce)
     switch (sub)
     {
     default:
+        // in a subroutine: back to the caller, its if-block stack topped at its if depth
         sub--;
         pSce->Data = pSce->Ret_addr[sub];
         ifel = pSce->Ifel_ctr[sub];
@@ -195,6 +196,7 @@ ULONG Sleeping(SCE_TASK* pSce)
     LONG sub;                       // Sub_ctr
 
     sub = pSce->Sub_ctr;
+    // the shift keeps the low 16 bits: the test is for the halfword counter reaching 0
     if ((--pSce->Lcnt[sub][pSce->Loop_ctr[sub]] << 16) == 0)
     {
         pSce->Data += 3;
@@ -212,7 +214,7 @@ ULONG Wsleep(SCE_TASK* pSce)
 
 ULONG Wsleeping(SCE_TASK* pSce)
 {
-    if (Flg_ck(&G.Status_flg, 0x1A) == 0 && (Moji.Mess_flg & MESS_FLG_ACTIVE) == 0)
+    if (Flg_ck(&G.Status_flg, STAT_XA_VOICE_NO) == 0 && (Moji.Mess_flg & MESS_FLG_ACTIVE) == 0)
     {
         pSce->Data++;
         pSce->Loop_ctr[pSce->Sub_ctr]--;
@@ -302,6 +304,8 @@ ULONG While(SCE_TASK* pSce)
     pSce->Data = pData;
     pSce->Lbreak[sub][loop] = pData + ret;
     pSce->Loop_if_class[sub][loop] = pSce->Ifel_ctr[sub];
+    // byte [1] of this record is the length of the condition; the evaluation that follows is
+    // the same as While_main's
     pEnd = pData + pData[-3];
     ret = Sce_jmp_tbl[*pData](pSce);
     pData = pSce->Data;
@@ -402,14 +406,17 @@ ULONG Switch(SCE_TASK* pSce)
     loop = ++pSce->Loop_ctr[sub];
     pSce->Lbreak[sub][loop] = pData + len;
     pSce->Loop_if_class[sub][loop] = pSce->Ifel_ctr[sub];
+    // script variable n is the halfword n places after F_atari, here and in the handlers below
     val = (&G.SaveData.F_atari)[no];
     while (1)
     {
+        // opcode 0x15, Default: no case matched, so run from here
         if (*pData == 0x15)
         {
             pData += 2;
             break;
         }
+        // opcode 0x16, Eswitch: nothing to run, so drop the level just opened
         if (*pData == 0x16)
         {
             pSce->Loop_ctr[sub]--;
@@ -462,6 +469,7 @@ ULONG Goto(SCE_TASK* pSce)
     loop = pData[2];
     ofs = *(SHORT*)&pData[4];
     pSce->Ifel_ctr[sub] = ifel;
+    // ifel is unsigned: a depth byte of 0xFF would count as 255 here, not -1
     pSce->pS_SP = &pSce->Stack[sub][ifel + 1];
     pSce->Loop_ctr[sub] = loop;
     pSce->Data = pData + ofs;
@@ -559,13 +567,13 @@ ULONG Set(SCE_TASK* pSce)
     sh = bit & 0x1F;
     switch (op)
     {
-    case 0:
+    case 0:    // clear
         *pFlg &= ~(top >> sh);
         return 1;
-    case 1:
+    case 1:    // set
         *pFlg |= top >> sh;
         return 1;
-    case 7:
+    case 7:    // toggle
         *pFlg ^= top >> sh;
         return 1;
     }
@@ -701,6 +709,7 @@ VOID Calc_branch(ULONG Exp, SHORT* Ans, LONG Num)
 
     switch (Exp)
     {
+    // multiply, divide and remainder store at once; the others leave the result in val
     case CALC_ADD:
         val = (USHORT)*Ans + Num;
         break;
@@ -822,6 +831,8 @@ ULONG Cut_replace(SCE_TASK* pSce)
         }
         pCut++;
     }
+    // true when Cccut_next was cut b's record, which the exchange has renamed to a: look cut b up
+    // again. A record of cut a, now renamed to b, is left in place
     if (G.Cccut_next->Fcut == a)
     {
         Cut_change(b);
@@ -894,6 +905,7 @@ ULONG Item_aot_set(SCE_TASK* pSce)
     ULONG Om_no;                    // the item's object model
 
     pData = pSce->Data;
+    // the item data follows the region, which is 8 bytes longer for a four-point area
     if (pData[3] & SCE_POINT4)
     {
         Flg_bit = *(USHORT*)(pData + 0x1A);
@@ -1005,12 +1017,14 @@ ULONG Obj_model_set(SCE_TASK* pSce)
     ULONG Sup_flg;                  // parent selector: bits 6-7 the kind, rest the number
     ULONG* pTmd;                    // the room model's TMD
 
+    // Mem[0] and, at the end, Mem[5] count the free work that object models use, for the debug
+    // display
     DbgMenu_wk.Mem[0] = (ULONG)G.pFree_work;
     pData = pSce->Data;
     Om_no = pData[1];
     pOm = &Ob_model[Om_no];
     pOm->Id = pData[2];
-    pOm->Sc_id = pData[3];
+    pOm->Type = pData[3];
     pOm->nFloor = pData[4];
     Sup_flg = pData[5];
     if (pOm->Be_flg)
@@ -1029,6 +1043,8 @@ ULONG Obj_model_set(SCE_TASK* pSce)
     pOm->Cdir.vy = *(USHORT*)(pData + 0x12);
     pOm->Cdir.vz = *(USHORT*)(pData + 0x14);
     pOm->pAt_size = (AT_SIZE*)(pData + 0x16);
+    // bits 6-7 of the parent byte give the kind; for an enemy or object, taking the kind's value
+    // from the whole byte leaves the number
     switch (Sup_flg & 0xC0)
     {
     case SUPER_WORK_TYPE_IDMATRIX:
@@ -1046,6 +1062,7 @@ ULONG Obj_model_set(SCE_TASK* pSce)
     }
     pSce->Data = pData + 0x22;
     pTmd = G.pRoom->pOmodel[Om_no].Tmd_adr;
+    // an address equal to the room's own is a file offset of 0: no model
     if (pTmd != (ULONG*)G.pRoom)
     {
         Om_init(Om_no, pTmd);
@@ -1061,6 +1078,8 @@ ULONG Super_set(SCE_TASK* pSce)
     ULONG Sup_val;                  // parent selector: bits 6-7 the kind, rest the number
     UCHAR Sup_no;                   // bit 7: parent to a body part, bits 0-6 its number
 
+    // (G.Enemy - SUPER_WORK_TYPE_ENEMY)[Sup_val] below is G.Enemy[Sup_val - 0x80], the enemy
+    // that bits 0-5 number
     pData = pSce->Data;
     pW = pSce->pWork;
     Sup_val = pData[2];
@@ -1135,6 +1154,7 @@ ULONG Work_set(SCE_TASK* pSce)
     ULONG D0;                       // loop count, then the work kind
     ULONG D1;                       // work number
 
+    // clear the 12 halfwords of Spd, two at a time
     p = (ULONG*)pSce->Spd;
     for (D0 = 6; D0 != 0; D0--)
     {
@@ -1295,7 +1315,7 @@ VOID Member_set_branch(ENEMY_WORK* pW, ULONG Member, LONG Num)
     case MEMBER_ROUTINE1: pW->Routine_1 = Num; break;
     case MEMBER_ROUTINE2: pW->Routine_2 = Num; break;
     case MEMBER_ROUTINE3: pW->Routine_3 = Num; break;
-    case MEMBER_SC_ID: pW->Sc_id = Num; break;
+    case MEMBER_TYPE: pW->Type = Num; break;
     case MEMBER_ID: pW->Id = Num; break;
     case MEMBER_AT_OBJ_NO: pW->At_obj_no = Num; break;
     case MEMBER_AT_SCE_NO: pW->At_sce_no = Num; break;
@@ -1360,7 +1380,7 @@ LONG Load_member_branch(ENEMY_WORK* pW, ULONG Member)
     case MEMBER_ROUTINE1: return pW->Routine_1;
     case MEMBER_ROUTINE2: return pW->Routine_2;
     case MEMBER_ROUTINE3: return pW->Routine_3;
-    case MEMBER_SC_ID: return pW->Sc_id;
+    case MEMBER_TYPE: return pW->Type;
     case MEMBER_ID: return pW->Id;
     case MEMBER_AT_OBJ_NO: return pW->At_obj_no;
     case MEMBER_AT_SCE_NO: return pW->At_sce_no;
@@ -1409,7 +1429,7 @@ SHORT* Load_member_addr_branch(ENEMY_WORK* pW, ULONG Member)
     case MEMBER_ROUTINE1: return (SHORT*)&pW->Routine_1;
     case MEMBER_ROUTINE2: return (SHORT*)&pW->Routine_2;
     case MEMBER_ROUTINE3: return (SHORT*)&pW->Routine_3;
-    case MEMBER_SC_ID: return (SHORT*)&pW->Sc_id;
+    case MEMBER_TYPE: return (SHORT*)&pW->Type;
     case MEMBER_ID: return (SHORT*)&pW->Id;
     case MEMBER_AT_OBJ_NO: return (SHORT*)&pW->At_obj_no;
     case MEMBER_AT_SCE_NO: return (SHORT*)&pW->At_sce_no;

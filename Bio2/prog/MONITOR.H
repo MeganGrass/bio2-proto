@@ -17,13 +17,13 @@
 // task slot
 struct tagTASK
 {
-    USHORT Status;          // 0 free, 1 sleep, 2 start, 4 resume, 0x7F running, |0x40 suspended
-    SHORT Sleep_ctr;        // Scheduler passes left to sleep
-    CODE_PTR Func;          // entry point
-    ULONG Th;               // kernel thread handle
+    USHORT Tcb_status;      // 0 free, 1 sleep, 2 start, 4 resume, 0x7F running, |0x40 suspended
+    SHORT Tcb_sleep_ctr;    // Scheduler passes left to sleep
+    CODE_PTR pTcb_pc;       // entry point
+    ULONG Tcb_th;           // kernel thread handle
     struct TCB* pTcb;       // kernel TCB of the thread (KERNEL.H)
-    ULONG Sp;               // initial sp, 2nd argument of OpenTh
-    EXEC Exec;              // kernel EXEC block (KERNEL.H); only gp is used, OpenTh's 3rd argument
+    ULONG Tcb_init_sp;      // initial sp, 2nd argument of OpenTh
+    EXEC Tcb_exec;          // kernel EXEC block (KERNEL.H); only gp is used, OpenTh's 3rd argument
     UCHAR unk50[0x30];      // unknown
 };
 
@@ -45,7 +45,9 @@ struct tagLOADTASK
 
 // kernel Table of Tables (KERNEL_TOT_ADDR, MEM_MAP.H): the word that holds the address of the TCB array
 #define KERNEL_TCB_BASE_IDX     4
-// the status register's index in a kernel TCB's reg[], and the value a new task starts with
+// the status register's index in a kernel TCB's reg[], and the value a new task starts with: bit 2
+// (the previous interrupt enable, which becomes current on the switch to the thread) and bit 10
+// (which lets the hardware interrupt through)
 #define TCB_SR_REG_IDX          35
 #define TCB_SR_INIT             0x404
 
@@ -108,7 +110,9 @@ VOID Task_kill(ULONG Level);
 VOID Task_chain(VOID (*func)());
 
 /*
-    sets the suspend bit of slot Level
+    sets the suspend bit of slot Level: Scheduler passes the slot over, and a
+    sleep count stands still, until Task_signal. The running state 0x7F already
+    holds the bit, so this does not change a running slot
  */
 VOID Task_suspend(ULONG Level);
 

@@ -47,7 +47,7 @@ static CODE_PTR Em30_routine_0[8] =
     &Em30_Dead         // 7 //
 };
 
-// Em30_Move: move types by Sc_id & 0xF
+// Em30_Move: move types by the work's Type & 0xF
 static CODE_PTR Em30_move_tbl[5] =
 {
     &Em30_Move_type00,    // 0 //
@@ -109,7 +109,9 @@ static CODE_PTR Em30_mv_tbl04[6] =
     0                     // 5 //
 };
 
-// Em30_Damage: damage routines by Routine_1 and Routine_2
+// Em30_Damage: damage routines by Routine_1 (the weapon of the hit; Blast_ck stores Blast_rtn) and
+// Routine_2 (the hit height: 0 aimed down, 1 level, 2 up; a blast stores 1). A hit that gets past
+// Flinch_cnt where the entry is 0 calls address 0; there is no row for weapon 21
 static CODE_PTR Em30_dm_tbl[21][8] =
 {
     { 0, 0, 0, 0, 0, 0, 0, 0 },                                // 0 //
@@ -135,7 +137,7 @@ static CODE_PTR Em30_dm_tbl[21][8] =
     { 0, 0, 0, 0, 0, 0, 0, 0 }                                 // 20 //
 };
 
-// Em30_Die: death routines by Routine_1 and Routine_2
+// Em30_Die: death routines by Routine_1 and Routine_2, as Em30_dm_tbl
 static CODE_PTR Em30_die_tbl[22][8] =
 {
     { 0, 0, 0, 0, 0, 0, 0, 0 },                                   // 0 //
@@ -175,15 +177,16 @@ static VOID Em30(VOID)
 
     if (!(G.Stop_flg & STOP_ENEMY_MOVE))
     {
-        if (!(G.pEm->Sc_id & 0x20))
+        if (!(G.pEm->Type & 0x20))
         {
+            // the differences are taken as signed 16-bit values
             EM30_FREE(G.pEm)->Pl_dist = SquareRoot0((SHORT)(G.Player.Pos_x - G.pEm->Pos_x) *
                                                     (SHORT)(G.Player.Pos_x - G.pEm->Pos_x) +
                                                     (SHORT)(G.Player.Pos_z - G.pEm->Pos_z) *
                                                     (SHORT)(G.Player.Pos_z - G.pEm->Pos_z));
             Fall_move(-10, 20);
             dest = *(VECTOR*)&G.Player.Pos_x;
-            if (EM30_FREE(G.pEm)->Flg & EM30_FLG_GOAL)
+            if (EM30_FREE(G.pEm)->Etc_flg & EM30_FLG_GOAL)
             {
                 dest.vx = EM30_FREE(G.pEm)->Goal_x;
                 dest.vz = EM30_FREE(G.pEm)->Goal_z;
@@ -192,6 +195,8 @@ static VOID Em30(VOID)
                                                         (SHORT)(dest.vz - G.pEm->Pos_z) *
                                                         (SHORT)(dest.vz - G.pEm->Pos_z));
             }
+            // route search: when it sets Dest_x and Dest_z (it does not on every call), they are on
+            // the way to the target
             Root_ck(&dest, 0, 0);
             if (EM30_FREE(G.pEm)->Dm_wait)
             {
@@ -201,22 +206,26 @@ static VOID Em30(VOID)
                     G.pEm->Damage_flg &= ~DAMAGE_FLG_BUSY;
                 }
             }
-            if (EM30_FREE(G.pEm)->Atck_wait)
+            if (EM30_FREE(G.pEm)->At_timer)
             {
-                EM30_FREE(G.pEm)->Atck_wait--;
+                EM30_FREE(G.pEm)->At_timer--;
             }
             Em30_routine_0[G.pEm->Routine_0]();
             Rot_neck_em();
+            // a routine that wants the body-yaw lock sets it anew each frame; NECK_FLG_FREEZE_PITCH,
+            // which is set with it, is not cleared here
             G.pEm->Neck_flg &= ~NECK_FLG_LOCK_BODY_YAW;
             Oba_set_ofs(G.pEm);
             Oba_ck_hit((ENEMY_WORK*)&G.Player, G.pEm);
             Oba_ck_em();
             Sca_ck_hit((VECTOR*)&G.pEm->Pos_x, G.pEm->pAt_size->W, 4);
             Em_seq_sound();
-            if (!(G.pEm->Sc_id & EM30_SC_CHANGED) && G.pEm->Life < 200)
+            if (!(G.pEm->Type & EM30_SC_CHANGED) && G.pEm->Life < 200)
             {
-                sign = -((EM30_FREE(G.pEm)->Flg & EM30_FLG_PHASE) != 0);
-                EM30_FREE(G.pEm)->Flg ^= EM30_FLG_PHASE;
+                // every other frame (sign -1) the weights go off 0x1000 by up to 765 or 510, to
+                // opposite sides on different parts; on the frames between all show 0x1000
+                sign = -((EM30_FREE(G.pEm)->Etc_flg & EM30_FLG_PHASE) != 0);
+                EM30_FREE(G.pEm)->Etc_flg ^= EM30_FLG_PHASE;
                 EM30_PARTS_THROB(10, 0x1000 - sign * Rnd() * 3, 0xFFF);
                 EM30_PARTS_THROB(11, 0x1000 + sign * Rnd() * 3, 0xFFF);
                 EM30_PARTS_THROB(12, 0x1000 - sign * Rnd() * 2, 0xFFF);
@@ -224,6 +233,8 @@ static VOID Em30(VOID)
                 EM30_PARTS_THROB(8, 0x1000 - sign * Rnd() * 2, 0xFFF);
                 if (G.pEm->Life < 100)
                 {
+                    // where Routine_0 to Routine_3 are written as one word, Routine_0 is the low
+                    // byte, then Routine_1: 0x601 is Routine_0 1, Routine_1 6 (the change)
                     *(ULONG*)&G.pEm->Routine_0 = 0x601;
                 }
             }
@@ -255,19 +266,19 @@ static VOID Em30_Init(VOID)
     neck[9].Free.Neck.L_rot_y = 512;
     neck[9].Free.Neck.L_rot_z = 100;
     EM30_FREE(G.pEm)->Routine_old = 0;
-    EM30_FREE(G.pEm)->Flg = 0;
+    EM30_FREE(G.pEm)->Etc_flg = 0;
     EM30_FREE(G.pEm)->Flinch_cnt = 9;
     EM30_FREE(G.pEm)->Dm_wait = 0;
     Kage_work_set(0, 0, 600, 700, &G.pEm->Kage, 0x808080);
     G.pEm->Move_no = 0;
     G.pEm->Move_cnt = 0;
     G.pEm->Hokan_flg = 0;
-    if ((G.pEm->Sc_id & 0xF) == 3)
+    if ((G.pEm->Type & 0xF) == 3)
     {
         G.pEm->Move_cnt = 16;
         G.pEm->Routine_1 = 9;
     }
-    if ((G.pEm->Sc_id & 0xF) == 1)
+    if ((G.pEm->Type & 0xF) == 1)
     {
         G.pEm->Routine_1 = 10;
         G.pEm->Be_flg |= 8;
@@ -275,11 +286,12 @@ static VOID Em30_Init(VOID)
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x400);
     Joint_pos_trans(G.pEm);
     G.pEm->Life = 300;
-    if ((G.pEm->Sc_id & 0xF) != 4)
+    if ((G.pEm->Type & 0xF) != 4)
     {
+        // part 16 is not drawn: it holds the other model for part 15
         G.pEm->pSin_parts_ptr[16].Be_flg = 0;
         EM30_PARTS_BLEND(15, 0xFFF);
-        if (G.pEm->Sc_id & EM30_SC_CHANGED)
+        if (G.pEm->Type & EM30_SC_CHANGED)
         {
             parts = G.pEm->pSin_parts_ptr;
             G.pEm->pSin_parts_ptr[15].Model.pTmd = parts[16].Model.pTmd;
@@ -295,7 +307,7 @@ static VOID Em30_Init(VOID)
             EM30_PARTS_BLEND(13, 0);
             EM30_PARTS_BLEND(14, 0);
         }
-        if (!(G.pEm->Sc_id & EM30_SC_CHANGED))
+        if (!(G.pEm->Type & EM30_SC_CHANGED))
         {
             EM30_PARTS_BLEND(12, 0xFFF);
             EM30_PARTS_BLEND(9, 0xFFF);
@@ -306,7 +318,7 @@ static VOID Em30_Init(VOID)
             EM30_PARTS_BLEND(13, 0xFFF);
             EM30_PARTS_BLEND(14, 0xFFF);
         }
-        if (!(G.pEm->Sc_id & 0xF))
+        if (!(G.pEm->Type & 0xF))
         {
             parts = G.pEm->pSin_parts_ptr;
             G.pEm->pSin_parts_ptr[15].Model.pTmd = parts[16].Model.pTmd;
@@ -327,11 +339,12 @@ static VOID Em30_Init(VOID)
 
 static VOID Em30_Move(VOID)
 {
+    // Be_flg bit 29 aim down, bit 30 level, bit 31 up: the weapon aims that can hit it
     G.pEm->Be_flg &= 0x1FFFFFFF;
     G.pEm->Be_flg |= 0x40000000;
     Em_atk_flg_set31(2000);
     Em_atk_flg_set29(4000);
-    Em30_move_tbl[G.pEm->Sc_id & 0xF]();
+    Em30_move_tbl[G.pEm->Type & 0xF]();
 }
 
 static VOID Em30_Move_type00(VOID)
@@ -369,18 +382,19 @@ static VOID Em30_mv00(VOID)
 
 static VOID Em30_mv01_br(VOID)
 {
-    SHORT front;     // turn toward the player within 0x338, 0 when he is inside it
+    SHORT front;     // Goto00_ck: 0 when the player is within 0x338 of the heading
     SHORT ahead;     // the same within 0x10
     SHORT narrow;    // within 0x1F4
     SHORT wide;      // within 0x464
 
+    // each test that passes replaces the routine picked by those before it
     front = Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x338);
     ahead = Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x10);
     narrow = Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x1F4);
     wide = Goto00_ck((VECTOR*)&G.Player.Pos_x, 0x464);
     if (!(G.pEm->Be_flg & 0x20))
     {
-        if (EM30_FREE(G.pEm)->Atck_wait == 0 && EM30_FREE(G.pEm)->Pl_dist < 3200 && G.Player.Routine_0 != 5 &&
+        if (EM30_FREE(G.pEm)->At_timer == 0 && EM30_FREE(G.pEm)->Pl_dist < 3200 && G.Player.Routine_0 != 5 &&
             front == 0)
         {
             *(ULONG*)&G.pEm->Routine_0 = 0x301;
@@ -390,7 +404,7 @@ static VOID Em30_mv01_br(VOID)
             *(ULONG*)&G.pEm->Routine_0 = 0x401;
         }
         if (EM30_FREE(G.pEm)->Pl_dist < 3800 && ahead != 0 && G.Player.Routine_0 != 5 && wide == 0 &&
-            G.Player.Spd_x > 100 && EM30_FREE(G.pEm)->Atck_wait == 0)
+            G.Player.Spd_x > 100 && EM30_FREE(G.pEm)->At_timer == 0)
         {
             *(ULONG*)&G.pEm->Routine_0 = 0x701;
         }
@@ -412,7 +426,7 @@ static VOID Em30_mv01_br(VOID)
         {
             *(ULONG*)&G.pEm->Routine_0 = 0x801;
         }
-        if (!(G.pEm->Sc_id & EM30_SC_CHANGED) && (EM30_FREE(G.pEm)->Flg & EM30_FLG_PHASE))
+        if (!(G.pEm->Type & EM30_SC_CHANGED) && (EM30_FREE(G.pEm)->Etc_flg & EM30_FLG_PHASE))
         {
             *(ULONG*)&G.pEm->Routine_0 = 0x601;
         }
@@ -434,9 +448,11 @@ static VOID Em30_mv01(VOID)
     case 1:
         Goto00_xz(G.pEm->Dest_x, G.pEm->Dest_z, 0x20);
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x100);
+        // Spd_x: how far foot 1 moves in the new pose, so that stepping by it keeps the foot
+        // nearly still; the added amount speeds the walk up
         Em30_Foot_set(1, 1);
         G.pEm->Spd_x += 20;
-        if (G.pEm->Sc_id & EM30_SC_CHANGED)
+        if (G.pEm->Type & EM30_SC_CHANGED)
         {
             G.pEm->Spd_x += 10;
         }
@@ -450,7 +466,7 @@ static VOID Em30_mv01(VOID)
         Goto00_xz(G.pEm->Dest_x, G.pEm->Dest_z, 0x20);
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
         G.pEm->Spd_x = 20;
-        if (G.pEm->Sc_id & EM30_SC_CHANGED)
+        if (G.pEm->Type & EM30_SC_CHANGED)
         {
             G.pEm->Spd_x += 10;
         }
@@ -497,13 +513,13 @@ static VOID Em30_mv03_br(VOID)
 static VOID Em30_mv03(VOID)
 {
     SVECTOR ofs = { 800, 337, 0 };    // offset of the hit point from part 15
-    SVECTOR pos = { 900, 0, 0 };      // reach of the hit in vx, then the hit point
+    SVECTOR pos = { 900, 0, 0 };      // radius of the hit in vx, then the hit point
     VECTOR floor_pos;                 // the hit point, for the floor check
     UCHAR step;                       // set when the hit point is at a step
     INT dir;                          // direction from em30 to the player
     SHORT cdir_y;                     // heading of em30, kept across the facing check
-    INT side;                         // 1 when the player faces within a quarter turn of that way
-    INT turn;                         // turn taken off that direction for the player's heading
+    INT side;                         // 1 when the player faces within a quarter turn of dir - 0x400
+    INT turn;                         // 0x400 or -0x400: dir - turn is the player's new heading
 
     G.pEm->Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
     switch (G.pEm->Routine_2)
@@ -512,7 +528,7 @@ static VOID Em30_mv03(VOID)
         G.pEm->Routine_2 = 1;
         G.pEm->Move_no = 3;
         G.pEm->Move_cnt = 0;
-        if (G.pEm->Sc_id & EM30_SC_CHANGED)
+        if (G.pEm->Type & EM30_SC_CHANGED)
         {
             G.pEm->Move_cnt = 20;
         }
@@ -535,6 +551,10 @@ static VOID Em30_mv03(VOID)
             if (Parts_hit_ck(&G.pEm->pSin_parts_ptr[15], &ofs, &pos, (ENEMY_WORK*)&G.Player) &&
                 !G.Player.Damage_flg)
             {
+                // knocks the player toward dir - 0x400, a quarter turn off the line from em30 to
+                // him: he is turned to face that way or its opposite, whichever is nearer (Cdir_ck,
+                // with em30's heading set to it for the call). Damage routine 1 (he faces that way)
+                // slides him forward and routine 0 backward
                 dir = Direction_ck(G.pEm->Pos_x, G.pEm->Pos_z, G.Player.Pos_x, G.Player.Pos_z);
                 cdir_y = G.pEm->Cdir_y;
                 G.pEm->Cdir_y = dir - 0x400;
@@ -545,6 +565,7 @@ static VOID Em30_mv03(VOID)
                 G.Player.pEnemy_ptr = G.pEm;
                 G.Player.pSub1_kan_t_ptr = G.pEm->pSub1_kan_t_ptr;
                 G.Player.pSub1_seq_t_ptr = G.pEm->pSub1_seq_t_ptr;
+                // his Routine_0 5 (an enemy's damage routine), Routine_1 = side
                 *(ULONG*)&G.Player.Routine_0 = (side << 8) | 5;
                 Snd_se_enem(7);
                 G.Player.Life -= 10;
@@ -553,6 +574,7 @@ static VOID Em30_mv03(VOID)
                     G.Player.Life = 1;
                 }
             }
+            // Parts_hit_ck has left the point tested in pos
             floor_pos.vx = pos.vx;
             floor_pos.vy = pos.vy;
             floor_pos.vz = pos.vz;
@@ -570,7 +592,7 @@ static VOID Em30_mv03(VOID)
     case 2:
         *(ULONG*)&G.pEm->Routine_0 = 0x101;
         Goto00_xz(G.Player.Pos_x, G.Player.Pos_z, 0x50);
-        EM30_FREE(G.pEm)->Atck_wait = 30;
+        EM30_FREE(G.pEm)->At_timer = 30;
         break;
     case 3:
         G.pEm->Routine_2 = 4;
@@ -581,7 +603,7 @@ static VOID Em30_mv03(VOID)
         // fall through
     case 4:
         G.pEm->Routine_2 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x400);
-        if ((G.pEm->Sc_id & EM30_SC_CHANGED) && G.pEm->Move_cnt == 30)
+        if ((G.pEm->Type & EM30_SC_CHANGED) && G.pEm->Move_cnt == 30)
         {
             G.pEm->Routine_2 = 5;
         }
@@ -589,7 +611,7 @@ static VOID Em30_mv03(VOID)
     case 5:
         *(ULONG*)&G.pEm->Routine_0 = 0x101;
         Goto00_xz(G.Player.Pos_x, G.Player.Pos_z, 0x50);
-        EM30_FREE(G.pEm)->Atck_wait = 60;
+        EM30_FREE(G.pEm)->At_timer = 60;
         break;
     }
     Em30_Foot_set(0, 0);
@@ -602,7 +624,7 @@ static VOID Em30_mv04_br(VOID)
 static VOID Em30_mv04(VOID)
 {
     SVECTOR ofs = { 900, 337, 0 };    // offset of the hit point from part 15
-    SVECTOR pos = { 500, 0, 0 };      // reach of the hit in vx, then the hit point
+    SVECTOR pos = { 500, 0, 0 };      // radius of the hit in vx, then the hit point
 
     G.pEm->Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
     switch (G.pEm->Routine_2)
@@ -612,7 +634,7 @@ static VOID Em30_mv04(VOID)
         G.pEm->Move_no = 4;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 0xF;
-        if (G.pEm->Sc_id & EM30_SC_CHANGED)
+        if (G.pEm->Type & EM30_SC_CHANGED)
         {
             G.pEm->Move_cnt = 20;
         }
@@ -634,6 +656,7 @@ static VOID Em30_mv04(VOID)
             if (Parts_hit_ck(&G.pEm->pSin_parts_ptr[15], &ofs, &pos, (ENEMY_WORK*)&G.Player) &&
                 !G.Player.Damage_flg)
             {
+                // 0x205: em30's player damage routine 2; 0x202: his Routine_0 2, damage routine 2
                 *(ULONG*)&G.Player.Routine_0 = 0x205;
                 if (G.pEm->Move_cnt >= 38)
                 {
@@ -677,7 +700,7 @@ static VOID Em30_mv05_br(VOID)
 static VOID Em30_mv05(VOID)
 {
     SVECTOR ofs = { 1000, 337, 0 };    // offset of the hit point from part 15
-    SVECTOR pos = { 700, 0, 0 };       // reach of the hit in vx, then the hit point
+    SVECTOR pos = { 700, 0, 0 };       // radius of the hit in vx, then the hit point
 
     G.pEm->Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
     switch (G.pEm->Routine_2)
@@ -696,7 +719,7 @@ static VOID Em30_mv05(VOID)
         {
             if (Parts_hit_ck(&G.pEm->pSin_parts_ptr[15], &ofs, &pos, (ENEMY_WORK*)&G.Player))
             {
-                *(ULONG*)&G.Player.Routine_0 = 6;
+                *(ULONG*)&G.Player.Routine_0 = 6;    // his death by an enemy, routine 0
                 G.Player.pEnemy_ptr = G.pEm;
                 G.Player.pSub1_kan_t_ptr = G.pEm->pSub1_kan_t_ptr;
                 G.Player.pSub1_seq_t_ptr = G.pEm->pSub1_seq_t_ptr;
@@ -740,16 +763,25 @@ static VOID Em30_mv06(VOID)
         G.pEm->Move_no = 0x14;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 0xF;
-        G.pEm->Sc_id |= EM30_SC_CHANGED;
+        G.pEm->Type |= EM30_SC_CHANGED;
         G.pEm->Timer0 = 0xFFF;
         EM30_SCNT(G.pEm) = 1;
-        Flg_on(G.SaveData.Room_flg, 29);
+        Flg_on(G.SaveData.Room_flg, ROOM_EVENT_29);
         Snd_se_enem(1);
         Snd_se_enem(8);
         G.pEm->Life = 150;
-        EM30_FREE(G.pEm)->Flg |= EM30_FLG_CHANGING;
+        EM30_FREE(G.pEm)->Etc_flg |= EM30_FLG_CHANGING;
         // fall through
     case 1:
+        // The weights of the changing parts throb: a random amount is added or taken off, by the
+        // sign in EM30_SCNT, which flips every frame. By motion frame:
+        // - to 109: parts 10-12 throb about Timer0, which falls from 0xFFF to 55 in three bursts
+        //   (frames 11-20, 61-70 and 97-106); at 110 their weight is set to 0
+        // - to 69: parts 7-9, 13 and 14 throb about 0xFFF
+        // - 71-100: part 7's weight falls by 136 a frame (to 15) and parts 8, 9, 13 and 14 throb
+        //   about it
+        // - 101-150: those five weights are cleared after each throb, so from 102 they throb about 0
+        //   (on 101 about what the frame before left)
         if (G.pEm->Move_cnt == 96 || G.pEm->Move_cnt == 60 || G.pEm->Move_cnt == 120)
         {
             Snd_se_enem(8);
@@ -861,8 +893,8 @@ static VOID Em30_mv06(VOID)
         break;
     case 2:
         *(ULONG*)&G.pEm->Routine_0 = 0x101;
-        G.pEm->Sc_id |= EM30_SC_CHANGED;
-        EM30_FREE(G.pEm)->Flg &= ~EM30_FLG_CHANGING;
+        G.pEm->Type |= EM30_SC_CHANGED;
+        EM30_FREE(G.pEm)->Etc_flg &= ~EM30_FLG_CHANGING;
         break;
     }
     Em30_Foot_set(0, 1);
@@ -875,7 +907,7 @@ static VOID Em30_mv07_br(VOID)
 static VOID Em30_mv07(VOID)
 {
     SVECTOR ofs = { 900, 337, 0 };    // offset of the hit point from part 15
-    SVECTOR pos = { 900, 0, 0 };      // reach of the hit in vx, then the hit point
+    SVECTOR pos = { 900, 0, 0 };      // radius of the hit in vx, then the hit point
     PARTS_W* hand;                    // part 15
 
     G.pEm->Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
@@ -895,7 +927,7 @@ static VOID Em30_mv07(VOID)
     case 2:
         *(ULONG*)&G.pEm->Routine_0 = 0x101;
         Goto00_xz(G.Player.Pos_x, G.Player.Pos_z, 0x50);
-        EM30_FREE(G.pEm)->Atck_wait = 10;
+        EM30_FREE(G.pEm)->At_timer = 10;
         break;
     }
     if (G.pEm->Move_cnt == 1 || G.pEm->Move_cnt == 18)
@@ -985,6 +1017,7 @@ static VOID Em30_mv00_type04(VOID)
         Snd_se_enem(8);
         // fall through
     case 3:
+        // the step taken off the weights starts at 10 and grows by 10 a frame
         EM30_PARTS_SHRINK(8, G.pEm->Timer0);
         EM30_PARTS_SHRINK(9, G.pEm->Timer0);
         EM30_PARTS_SHRINK(13, G.pEm->Timer0);
@@ -1010,6 +1043,7 @@ static VOID Em30_mv00_type04(VOID)
         Snd_se_enem(9);
         // fall through
     case 5:
+        // the same, if step 3's motion ended first; only the weight ends this step
         EM30_PARTS_SHRINK(8, G.pEm->Timer0);
         EM30_PARTS_SHRINK(9, G.pEm->Timer0);
         EM30_PARTS_SHRINK(13, G.pEm->Timer0);
@@ -1033,7 +1067,7 @@ static VOID Em30_mv00_type04(VOID)
         G.pEm->Move_no = 1;
         G.pEm->Hokan_flg = 0xF;
         G.pEm->Move_cnt = 0;
-        Flg_on(G.SaveData.Room_flg, 29);
+        Flg_on(G.SaveData.Room_flg, ROOM_EVENT_29);
         // fall through
     case 7:
         if (G.pEm->Move_cnt == 20)
@@ -1046,7 +1080,7 @@ static VOID Em30_mv00_type04(VOID)
         G.pEm->Routine_2 = 9;
         G.pEm->Move_no = 4;
         G.pEm->Hokan_flg = 3;
-        Flg_on(G.SaveData.Room_flg, 31);
+        Flg_on(G.SaveData.Room_flg, ROOM_EVENT_31);
         Snd_se_enem(0);
         // fall through
     case 9:
@@ -1067,7 +1101,7 @@ static VOID Em30_mv00_type04(VOID)
         G.pEm->Move_cnt = 20;
         G.pEm->Spd_x = 300;
         G.pEm->Hokan_flg = 3;
-        Flg_on(G.SaveData.Room_flg, 30);
+        Flg_on(G.SaveData.Room_flg, ROOM_EVENT_30);
         Snd_se_enem(6);
         // fall through
     case 13:
@@ -1112,7 +1146,7 @@ static VOID Em30_mv09(VOID)
     case 4:
         G.pEm->Routine_1 = 3;
         G.pEm->Routine_2 = 0;
-        G.pEm->Sc_id &= 0xFC;
+        G.pEm->Type &= 0xFC;
         break;
     }
 }
@@ -1135,7 +1169,7 @@ static VOID Em30_mv0a(VOID)
         G.pEm->Hokan_flg = 0xF;
         G.pEm->Timer0 = 120;
         // fall through
-    case 1:
+    case 1:    // walk while Timer0 is above 70, then stand with the motion going on until it runs out
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x100);
         if (G.pEm->Timer0 > 70)
         {
@@ -1145,7 +1179,7 @@ static VOID Em30_mv0a(VOID)
         }
         if (G.pEm->Timer0 == 70)
         {
-            Flg_on(G.SaveData.Room_flg, 31);
+            Flg_on(G.SaveData.Room_flg, ROOM_EVENT_31);
         }
         if (G.pEm->Timer0-- == 0)
         {
@@ -1159,7 +1193,7 @@ static VOID Em30_mv0a(VOID)
         G.pEm->Hokan_flg = 0xF;
         G.pEm->Timer0 = 150;
         // fall through
-    case 3:
+    case 3:    // motion 0xF: at frame 91 part 15 takes the model and packets of part 16
         G.pEm->Routine_2 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x100);
         if (G.pEm->Move_cnt == 91)
         {
@@ -1169,7 +1203,7 @@ static VOID Em30_mv0a(VOID)
             G.pEm->pSin_parts_ptr[15].Model.pTmd2 = parts[16].Model.pTmd2;
             G.pEm->pSin_parts_ptr[15].Model.pPacket = parts[16].Model.pPacket;
             G.pEm->pSin_parts_ptr[15].Model.pPacket2 = parts[16].Model.pPacket2;
-            Flg_on(G.SaveData.Room_flg, 30);
+            Flg_on(G.SaveData.Room_flg, ROOM_EVENT_30);
         }
         break;
     case 4:
@@ -1192,6 +1226,8 @@ static VOID Em30_mv0a(VOID)
         }
         break;
     case 6:
+        // Routine_2 is stored as 6 again, not 7: while the motion runs this step repeats, which
+        // restarts the easing every frame. When it first ends, step 7 plays it once more
         G.pEm->Move_no = 0xD;
         G.pEm->Routine_2 = 6;
         G.pEm->Hokan_flg = 0xF;
@@ -1230,7 +1266,7 @@ static VOID Em30_mv0a(VOID)
         G.pEm->Hokan_flg = 0xF;
         G.pEm->Timer0 = 30;
         // fall through
-    case 12:
+    case 12:    // walk again, turning toward the player, until Timer0 runs out
         Goto00_xz(G.Player.Pos_x, G.Player.Pos_z, 0x40);
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x100);
         Em30_Foot_set(1, 1);
@@ -1244,7 +1280,7 @@ static VOID Em30_mv0a(VOID)
     case 13:
         G.pEm->Routine_1 = 3;
         G.pEm->Routine_2 = 0;
-        G.pEm->Sc_id &= 0xFE;
+        G.pEm->Type &= 0xFE;
         G.pEm->Be_flg &= ~8;
         break;
     }
@@ -1263,7 +1299,7 @@ static VOID Em30_mv0b(VOID)
         G.pEm->Move_no = 0xE;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
-        EM30_FREE(G.pEm)->Flg |= EM30_FLG_GOAL;
+        EM30_FREE(G.pEm)->Etc_flg |= EM30_FLG_GOAL;
         EM30_FREE(G.pEm)->Goal_x = -22000;
         EM30_FREE(G.pEm)->Goal_z = -12000;
         // fall through
@@ -1335,7 +1371,7 @@ static VOID Em30_mv0d_br(VOID)
 
 static VOID Em30_mv0d(VOID)
 {
-    SHORT turn;    // turn toward the player after a quarter turn
+    SHORT turn;    // 0 when the player is within a quarter turn of the heading plus 0x400
 
     G.pEm->Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
     switch (G.pEm->Routine_2)
@@ -1361,6 +1397,7 @@ static VOID Em30_mv0d(VOID)
         break;
     case 2:
         G.pEm->Cdir_y += EM30_SCNT(G.pEm) << 5;
+        // Routine_0 1, Routine_1 1, Routine_2 2: move 1's slow walk, with its set-up done here
         *(ULONG*)&G.pEm->Routine_0 = 0x20101;
         G.pEm->Move_no = 1;
         G.pEm->Move_cnt = 0;
@@ -1400,6 +1437,8 @@ static VOID Em30_Damage(VOID)
         {
             Esp_call(effect, dir, &G.pEm->pSin_parts_ptr[9].Workm, &ofs);
         }
+        // while the count lasts, the routine of the frame before is put back. At 0 the count wraps
+        // to 255 and the damage routine runs; Em30_dm00 sets it anew
         if (EM30_FREE(G.pEm)->Flinch_cnt-- != 0)
         {
             *(ULONG*)&G.pEm->Routine_0 = EM30_FREE(G.pEm)->Routine_old;
@@ -1440,7 +1479,7 @@ static VOID Em30_Die(VOID)
     VECTOR ofs = { 0, 0, 0 };    // offset of the blood from the part
     SHORT dir;                   // direction from em30 to the player
 
-    if (G.pEm->Routine_3 == 0 && (EM30_FREE(G.pEm)->Flg & EM30_FLG_CHANGING))
+    if (G.pEm->Routine_3 == 0 && (EM30_FREE(G.pEm)->Etc_flg & EM30_FLG_CHANGING))
     {
         EM30_FREE(G.pEm)->Dm_wait = 9;
         dir = Direction_ck(G.pEm->Pos_x, G.pEm->Pos_z, G.Player.Pos_x, G.Player.Pos_z);
@@ -1487,10 +1526,11 @@ static VOID Em30_die00(VOID)
     case 2:
         G.pEm->Timer0 = 300;
         G.pEm->Routine_3 = 3;
-        Flg_on(G.SaveData.Room_flg, 28);
+        Flg_on(G.SaveData.Room_flg, ROOM_EVENT_28);
         // fall through
     case 3:
-        if ((G.pEm->Sc_id & 0xF) == 2)
+        // lies until the start type becomes 2; Timer0 is not counted
+        if ((G.pEm->Type & 0xF) == 2)
         {
             G.pEm->Routine_3 = 4;
         }
@@ -1530,6 +1570,9 @@ static VOID Pldamege_Em30(VOID)
 
 static VOID Em30_pldm00(VOID)
 {
+    // steps 0-3 are the throw (Be_flg 0x10: the room collision acted on him last frame), 5-6 the
+    // hit against the room, 7-8 lying, 9-12 getting up; 4 and 13 give control back. A throw that
+    // meets nothing goes from step 3 to step 4
     switch (G.Player.Routine_2)
     {
     case 0:
@@ -1599,6 +1642,8 @@ static VOID Em30_pldm00(VOID)
         }
         // fall through
     case 8:
+        // lies, with motion 0 of the character's sub motion data; the wait loses 4 a frame and 9
+        // more for a new button press
         Joint_move(G.Player.pSub1_kan_t_ptr, G.Player.pSub1_seq_t_ptr, 0, 0x400);
         G.Player.Timer0 -= 4 + Gacha_ch() * 9;
         if (G.Player.Timer0 < 0)
@@ -1647,7 +1692,7 @@ static VOID Em30_pldm01(VOID)
         G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
         Snd_se_stad(0x4020001, (VECTOR*)&G.Player.Pos_x);
         // fall through
-    case 1:
+    case 1:    // the slide: the speed, 400 at the start, falls by 40 a frame to 0
         if (G.Player.Hokan_flg == 1)
         {
             Snd_se_stad(0x4070001, (VECTOR*)&G.Player.Pos_x);
@@ -1672,7 +1717,7 @@ static VOID Em30_pldm01(VOID)
             G.Player.Timer0 += 380;
         }
         // fall through
-    case 3:
+    case 3:    // lie until Timer0 is below 0: 4 a frame, 10 more when Gacha_ch returns 1
         Joint_move(G.Player.pSub1_kan_t_ptr, G.Player.pSub1_seq_t_ptr, 0, 0x400);
         G.Player.Timer0 -= 4 + Gacha_ch() * 10;
         if (G.Player.Timer0 < 0)
@@ -1721,6 +1766,7 @@ static VOID Em30_pldm02(VOID)
         Snd_se_stad(0x4000001, (VECTOR*)&G.Player.Pos_x);
         // fall through
     case 1:
+        // the player's unk09E counts down the two ends of the motion
         if ((EM30_SCNT(&G.Player) -= Joint_move(G.Player.pSub1_kan_t_ptr, G.Player.pSub1_seq_t_ptr, 0, 0x400)) == 0)
         {
             G.Player.Routine_2 = 2;
@@ -1797,6 +1843,8 @@ static VOID Em30_pldie00(VOID)
         G.Player.Move_cnt = 0;
         G.Player.Spd_x = 0;
         Snd_se_stad(0x4030001, (VECTOR*)&G.Player.Pos_x);
+        // Sce_free0 and Sce_free1: x and z of the point Em30_mv05 tested. Each test measures a
+        // part's distance from it
         parts = G.Player.pSin_parts_ptr;
         dx = G.Player.Sce_free0 - parts->Workm.t[0];
         dz = G.Player.Sce_free1 - parts->Workm.t[2];
@@ -1851,6 +1899,8 @@ static VOID Em30_Foot_set(ULONG Mode, ULONG Foot_no)
     PARTS_W* parts;    // the body parts, then the last part of the chosen foot
     MATRIX mat;        // world matrix of the foot in the new pose
 
+    // composes the foot's world matrix in the new pose from the work's matrix, the first part and
+    // the three parts of the leg; the foot part's Workm is still last frame's
     parts = G.pEm->pSin_parts_ptr;
     RotMatrix((SVECTOR*)&G.pEm->Cdir_x, (MATRIX*)G.pEm->M);
     CompM((MATRIX*)G.pEm->M, &parts->M, &mat);

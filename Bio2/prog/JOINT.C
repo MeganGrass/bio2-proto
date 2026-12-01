@@ -62,10 +62,11 @@ ULONG* PartsWork_link(ENEMY_WORK* pEm, ULONG* pPacket)
     pKan = pEm->pKan_t_ptr;
     pTmd = (UCHAR*)pEm->pTmd;
     pPos = (SVECTOR3*)(pKan + 1);
-    Link_num = pKan->Parts_num;
+    Link_num = pKan->Parts_cnt;
     pTree_top = (UCHAR*)((pKan->Link_ofs & 0xFFFC) + (ULONG)pKan);
     pTree = (ULONG*)pTree_top;
 
+    // the values every part starts with
     Head.Workm = GsIDMATRIX;
     Head.M = GsIDMATRIX;
     Head.Model.Attribute = 0;
@@ -75,20 +76,23 @@ ULONG* PartsWork_link(ENEMY_WORK* pEm, ULONG* pPacket)
     Head.Cdir.vy = 0;
     Head.Cdir.vz = 0;
 
+    // the first part hangs on the work itself
     pParts->pSuper = (MATRIX*)pEm->M;
-    pParts->pOya = (PARTS_W*)pEm;
+    pParts->pOya_parts = (PARTS_W*)pEm;
     pTop = pParts;
 
     while (Num-- != 0)
     {
+        // keep the parent links, which an earlier part's child list may already have set
         pSuper = pParts->pSuper;
-        pOya = pParts->pOya;
+        pOya = pParts->pOya_parts;
         *(PARTS_HEAD*)&pParts->Model = Head;
         pParts->pSuper = pSuper;
-        pParts->pOya = pOya;
+        pParts->pOya_parts = pOya;
         pParts->Be_flg = 1;
         *(SHORT*)&pParts->Workm.t[0] = 0;
         pParts->Parts_no = No;
+        // TMD object entries are 0x1C bytes; a part has two: its triangles, then its quadrangles
         pParts->Model.pTmd = (TMD_HEAD*)pTmd;
         pParts->Model.pTmd2 = (TMD_HEAD*)(pTmd + 0x1C);
         pPacket = PresetObjectGT3_neo(&pParts->Model, pPacket);
@@ -98,6 +102,7 @@ ULONG* PartsWork_link(ENEMY_WORK* pEm, ULONG* pPacket)
         pParts->Spd_z = pParts->M.t[2] = pPos->z;
         pPos++;
 
+        // a part of the skeleton: become the parent of every child its table entry lists
         if (Link_num != 0)
         {
             pChild = pTree_top + (*pTree >> 16);
@@ -106,7 +111,7 @@ ULONG* PartsWork_link(ENEMY_WORK* pEm, ULONG* pPacket)
             while (Child_num-- != 0)
             {
                 pTop[*pChild].pSuper = &pParts->Workm;
-                pTop[*pChild].pOya = pParts;
+                pTop[*pChild].pOya_parts = pParts;
                 pChild++;
             }
 
@@ -115,8 +120,9 @@ ULONG* PartsWork_link(ENEMY_WORK* pEm, ULONG* pPacket)
         }
         else
         {
+            // a part beyond the skeleton is attached to nothing
             pParts->pSuper = &GsIDMATRIX;
-            pParts->pOya = 0;
+            pParts->pOya_parts = 0;
         }
 
         pParts++;
@@ -134,6 +140,7 @@ VOID Joint_trans2(ENEMY_WORK* pEm)
     UCHAR i;                        // parts left
 
     pParts = pEm->pSin_parts_ptr;
+    // the work's M and Pos_x to Pos_z form the MATRIX that the first part hangs on
     RotMatrix((SVECTOR*)&G.pEm->Cdir_x, (MATRIX*)G.pEm->M);
 
     if (pEm->Be_flg & 0x800)
@@ -178,12 +185,13 @@ VOID ko_joint_trans2(PARTS_W* pParts)
         CompM(pSuper, &pParts->M, wm);
     }
 
+    // recompose with the position relative to the parent scaled by the parent's Size
     if (pParts->Be_flg & 0x800)
     {
         lm = pParts->M;
-        lm.t[0] = (pParts->pOya->Scale_x * pParts->M.t[0]) >> 12;
-        lm.t[1] = (pParts->pOya->Scale_y * pParts->M.t[1]) >> 12;
-        lm.t[2] = (pParts->pOya->Scale_z * pParts->M.t[2]) >> 12;
+        lm.t[0] = (pParts->pOya_parts->Size_x * pParts->M.t[0]) >> 12;
+        lm.t[1] = (pParts->pOya_parts->Size_y * pParts->M.t[1]) >> 12;
+        lm.t[2] = (pParts->pOya_parts->Size_z * pParts->M.t[2]) >> 12;
 
         if (!(pParts->Be_flg & 0x40))
         {
@@ -196,9 +204,12 @@ VOID ko_joint_trans2(PARTS_W* pParts)
         Parts_down(pParts, wm);
     }
 
+    // turn the light directions into the part's own space, where its normals are
     MulMatrix0(&Shitai_light_mat, wm, &lm);
     SetLightMatrix(&lm);
 
+    // light directions from the part's own position; the colour matrix in the GTE is not
+    // loaded again, so it stays that of the work. Then the work's lights are set back
     if (pParts->Be_flg & 0x1000)
     {
         Set_light(pParts->Workm.t);
@@ -207,21 +218,24 @@ VOID ko_joint_trans2(PARTS_W* pParts)
         Set_light(&G.pEm->Pos_x);
     }
 
+    // from here lm is the part's local-to-screen transform
     CompM(&GsWSMATRIX, wm, &lm);
 
     if (pParts->Be_flg & 0x400)
     {
-        sv.vx = pParts->Scale_x;
-        sv.vy = pParts->Scale_y;
-        sv.vz = pParts->Scale_z;
+        sv.vx = pParts->Size_x;
+        sv.vy = pParts->Size_y;
+        sv.vz = pParts->Size_z;
         ScaleMatrix(&lm, &sv);
     }
 
+    // scale applied after the part's rotation, so along the world axes: world rotation
+    // becomes S * R, the world position is kept, and the view is composed again
     if (pParts->Be_flg & 0x2000)
     {
-        sv.vx = pParts->Scale_x;
-        sv.vy = pParts->Scale_y;
-        sv.vz = pParts->Scale_z;
+        sv.vx = pParts->Size_x;
+        sv.vy = pParts->Size_y;
+        sv.vz = pParts->Size_z;
         lm = GsIDMATRIX;
         ScaleMatrix(&lm, &sv);
         MulMatrix0(&lm, wm, &lm);
@@ -330,6 +344,7 @@ VOID Parts_down(PARTS_W* pParts, MATRIX* wm)
     wm->t[1] += pParts->Spd_y;
     wm->t[2] += pParts->Spd_z;
 
+    // y points down: below the ground, put the part on it and bounce with 1/8 of the speed
     if (G.pEm->Ground < wm->t[1])
     {
         wm->t[1] = G.pEm->Ground;
@@ -337,20 +352,23 @@ VOID Parts_down(PARTS_W* pParts, MATRIX* wm)
 
         if (pParts->Be_flg & 0x10)
         {
+            // flatten it: no height, and about 2.4 times as wide in x and 2 times in z
             pParts->Be_flg |= 0x2000;
-            pParts->Scale_x = 10000;
-            pParts->Scale_z = 8000;
-            pParts->Scale_y = 0;
+            pParts->Size_x = 10000;
+            pParts->Size_z = 8000;
+            pParts->Size_y = 0;
             pParts->Be_flg &= ~0x10;
         }
     }
 
+    // tests for height 0, not for G.pEm->Ground
     if (pParts->Spd_y == 0 && wm->t[1] == 0)
     {
         *(SHORT*)&pParts->Workm.t[0] = 1;
         pParts->Be_flg &= ~1;
     }
 
+    // spin: wm * Rz(unk82), a turn about the part's own z axis
     if (pParts->unk82)
     {
         MATRIX m = GsIDMATRIX;      // z rotation
@@ -386,6 +404,9 @@ VOID Parts_ryu(PARTS_W* pParts)
 
         if (pParts->Free.Ryu.Down_flg)
         {
+            // start a fall from rest with gravity 20. The XOR toggles flags 0x1000 (own
+            // light), 0x40 (keep the world matrix), 0x20 (falling) and 0x2, setting those
+            // that were clear
             pParts->Timer1 = 0x14;
             pParts->unk82 = 0;
             pParts->unk76 = 8;
@@ -437,6 +458,7 @@ ULONG Joint_move(KAN_HEAD* pKan, ULONG* pSeq, ULONG rev, SHORT rate)
     ULONG* pFrame;                  // frame word
 
     pEm = G.pEm;
+    // the motion's sequence entry, then its frame word (layout at KAN_HEAD, JOINT.H)
     pFrame = pSeq + pEm->Move_no;
     Head = *pFrame;
     Num = Head & 0xFFFF;
@@ -474,22 +496,25 @@ ULONG J_seq(KAN_HEAD* pKan, ULONG* pSeq, ULONG* pFrame, ULONG Num, SHORT rate)
     UCHAR n;                        // parts left
 
     pData = (ULONG*)((UCHAR*)pKan + pKan->Data_ofs);
-    pData += (*(ULONG*)&pKan->Parts_num >> 18) * (*pFrame & 0xFFF);
+    // the word at Parts_cnt has Frame_size in its high half: >> 18 gives the record's words
+    pData += (*(ULONG*)&pKan->Parts_cnt >> 18) * (*pFrame & 0xFFF);
     cnt = G.pEm->Hokan_flg;
     pParts = G.pEm->pSin_parts_ptr;
 
+    // the first part's position, copied, or while easing blended from the one applied last
+    // (kept in Spd_x to Spd_z) with weight rate * cnt on the old one
     if (cnt == 0)
     {
         pParts->Spd_x = pParts->M.t[0] = ((SHORT*)pData)[0];
         pParts->Spd_y = pParts->M.t[1] = ((SHORT*)pData)[1];
-        n = num = *(UCHAR*)&pKan->Parts_num;
+        n = num = *(UCHAR*)&pKan->Parts_cnt;
         pParts->Spd_z = pParts->M.t[2] = ((SHORT*)pData)[2];
     }
     else
     {
         pParts->M.t[0] = ((SHORT*)pData)[0];
         pParts->M.t[1] = ((SHORT*)pData)[1];
-        n = num = *(UCHAR*)&pKan->Parts_num;
+        n = num = *(UCHAR*)&pKan->Parts_cnt;
         pParts->M.t[2] = ((SHORT*)pData)[2];
         v.vx = pParts->Spd_x;
         v.vy = pParts->Spd_y;
@@ -500,8 +525,11 @@ ULONG J_seq(KAN_HEAD* pKan, ULONG* pSeq, ULONG* pFrame, ULONG Num, SHORT rate)
         pParts->Spd_z = pParts->M.t[2];
     }
 
+    // the angles start after the two 3-SHORT vectors (12 bytes)
     J_rot_get(num, pParts, pData + 3);
 
+    // build each part's matrix from the key's angles, or while easing from Cdir moved
+    // part of the way from its old angles to them
     if (cnt == 0)
     {
         do
@@ -541,7 +569,10 @@ VOID J_rot_get(LONG Num, PARTS_W* pParts, ULONG* pData)
 {
     UCHAR Vz_lo1;                   // low 8 bits of the first vz
 
-    // eight rotations a pass; the first is unpacked in the loop condition
+    // A rotation is 36 bits, vx, vy, vz of 12 bits each, low bits first, with no gaps, so
+    // rotation n starts at bit 36 * n. Eight fill 9 words exactly, and the unpacking
+    // repeats every eight parts: eight rotations a pass, the first of them unpacked in the
+    // loop condition. vx and vy are stored together as one word, vx in its low half
     while (*(ULONG*)&pParts->Key_rot.vx = (*(USHORT*)pData & 0xFFF) | ((*pData & 0xFFF000) << 4),
            Vz_lo1 = ((UCHAR*)pData++)[3],
            pParts->Key_rot.vz = Vz_lo1 | ((*(USHORT*)pData & 0xF) << 8),
@@ -650,12 +681,15 @@ ULONG J_seq_hokan(KAN_HEAD* pKan, ULONG* pSeq, ULONG rev, SHORT rate)
 
     Mask = 0xFFFF0000;
     pData = (ULONG*)((UCHAR*)pKan + pKan->Data_ofs);
-    Num_parts = *(UCHAR*)&pKan->Parts_num;
+    Num_parts = *(UCHAR*)&pKan->Parts_cnt;
     Size = pKan->Frame_size;
     pEntry = pSeq + G.pEm->Move_no;
     Num = *pEntry & 0xFFFF;
     pParts = G.pEm->pSin_parts_ptr;
 
+    // This frame word holds the weight of the following key. Step in playing order,
+    // wrapping round, to the next key frame (bit 15 clear). Played backwards, the "next"
+    // key is the earlier one, so its weight is the complement
     if (rev)
     {
         pFrame = (ULONG*)((UCHAR*)pSeq + ((*pEntry & Mask) >> 16) + (Num - G.pEm->Move_cnt - 1) * 4);
@@ -694,8 +728,9 @@ ULONG J_seq_hokan(KAN_HEAD* pKan, ULONG* pSeq, ULONG rev, SHORT rate)
     v1.vx = pParts->Spd_x;
     v1.vy = pParts->Spd_y;
     v1.vz = pParts->Spd_z;
+    // M.t = (v1 * (4096 - late) + v0 * late) >> 12, from the kept position toward the key's
     gte_LoadAverage12(&v1, &v0, 0x1000 - late, late, pParts->M.t);
-    pData += 3;
+    pData += 3;         // to the key's angles
 
     if (G.pEm->Hokan_flg == 0)
     {
@@ -719,6 +754,7 @@ VOID J_rot_hokan(LONG Num, PARTS_W* pParts, ULONG* pData, LONG late)
 {
     SVECTOR rot;                    // rotation unpacked from the next frame
 
+    // the same eight-rotation unpacking as J_rot_get, one part at a time into rot
     while (1)
     {
         *(ULONG*)&rot.vx = (*(USHORT*)pData & 0xFFF) | ((*pData & 0xFFF000) << 4);
@@ -891,6 +927,8 @@ VOID J_rot_hokan2(LONG Num, PARTS_W* pParts, ULONG* pData, LONG late, SHORT rate
 
     cnt = G.pEm->Hokan_flg;
 
+    // unpacks as J_rot_get does. Per part: dif is the pose between the keys, and Cdir moves
+    // toward it by late2, which has the same value for every part
     while (1)
     {
         *(ULONG*)&rot.vx = (*(USHORT*)pData & 0xFFF) | ((*pData & 0xFFF000) << 4);
@@ -1067,6 +1105,9 @@ VOID hokan_svec(SVECTOR* sv0, SVECTOR* sv1, SVECTOR* sv2, LONG late)
 {
     USHORT ck;                      // angle difference plus half a turn
 
+    // per axis: ck within 0..0x1000 means sv1 is within half a turn of sv0. Otherwise a
+    // full turn is added to sv1 (ck negative) or taken from it, so the blend goes the
+    // short way
     sv0->vx &= 0xFFF;
     ck = sv1->vx - sv0->vx + 0x800;
 

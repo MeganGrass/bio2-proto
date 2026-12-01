@@ -26,17 +26,17 @@ extern ST_SPRT_DATA St_sprt_wall[1];        // group 4
 extern ST_SPRT_DATA St_cursor_pos[13];      // command menu, group 6; also the menu cursor positions
 extern ST_SPRT_DATA St_sprt_item_cmd[11];   // item command window, group 7
 extern ST_SPRT_DATA St_sprt_menu_cursor[2]; // menu cursor, groups 5, 15 and 21
-extern ST_SPRT_DATA St_cursor_ofs0[24];     // item cursor pieces, 8 per item width
-extern ST_SPRT_DATA St_cursor_ofs1[6];      // second item cursor pieces, 2 per item width
-extern ST_SPRT_DATA St_sprt_group11[4];     // group 11
+extern ST_SPRT_DATA St_cursor_ofs0[24];     // item cursor pieces, 3 sets of 8, by kind of slot
+extern ST_SPRT_DATA St_cursor_ofs1[6];      // second item cursor pieces, 3 sets of 2, likewise
+extern ST_SPRT_DATA St_sprt_group11[4];     // group 11, drawn while the item screen shows the map
 extern ST_SPRT_DATA St_sprt_map_cursor[1];  // map cursor, group 14
 extern ST_SPRT_DATA St_sprt_map_menu[11];   // the map screen's menu, group 16
-extern ST_SPRT_DATA St_sprt_hint_menu[11];  // the map hint screen's menu, group 22
+extern ST_SPRT_DATA St_sprt_hint_menu[11];  // unused map hint screen's menu, group 22
 extern SHORT* St_ecg_wave_tbl[6];           // y and height pairs, one wave per condition
 extern UCHAR St_ecg_color_tbl[6][4];        // r, g, b, and which of them fade along the wave
-extern USHORT St_item_uv[12][2];            // picture position of each item slot in the texture page
-extern SHORT St_item_pos[11][2];            // screen position of each item slot, from St.items_x/y
+extern USHORT St_item_uv[12][2];            // texture position of each item picture cell
+extern SHORT St_item_pos[11][2];            // item slot and cursor positions, from St.Itemlist_pos_x/y
 extern ST_MAP_FLOOR St_map_floor_tbl[14];   // map sprites by floor
-extern ST_MAP_POS St_map_pos_tbl[106];      // player marker placement by map
+extern ST_MAP_POS St_map_pos_tbl[106];      // player marker placement by room (St.map_room_no)
 
 #endif      // ST_SUB04_H

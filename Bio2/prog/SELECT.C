@@ -31,7 +31,8 @@
 #include "DEF\FILECODE.H"
 #include "DEF\FLAG.H"
 
-// Select_name_init: the name sprites, a name and the line under it for each player
+// Select_name_init: the name sprites, { screen x, y, width, height, u, v }, two for each player, left
+// then right. Select_name_disp draws only the first of each two
 static SELECT_NAME_DATA Select_name_data[4] =
 {
     { 16, 48, 136, 24, 0, 0 },      // 0 //
@@ -40,11 +41,12 @@ static SELECT_NAME_DATA Select_name_data[4] =
     { 176, 216, 128, 14, 8, 74 }    // 3 //
 };
 
-// Select_name_move: where the two sprites of the chosen name go, x and y in 16.16
+// Select_name_move: where the two sprites of the chosen name go, x and y in 16.16. The tables for the
+// left and the right player hold the same places
 static LONG Select_name_pos0[2][2] = { { 11 << 16, 20 << 16 }, { 176 << 16, 208 << 16 } };   // left chosen
 static LONG Select_name_pos1[2][2] = { { 11 << 16, 20 << 16 }, { 176 << 16, 208 << 16 } };   // right chosen
 
-// Select_panel_init: the panel of each player
+// Select_panel_init: the panel of each player, { screen x, y, u, v }; each is 120 x 48
 static SELECT_PANEL_DATA Select_panel_data[2] = { { 24, 168, 0, 88 }, { 176, 168, 0, 136 } };
 
 // Select_main: routines by Select_wk->Main_no
@@ -63,7 +65,7 @@ static CODE_PTR Select_decide_tbl[6] =
 
 static USHORT Select_pl_cd[2] = { PL00_PLD, PL04_PLD };              // player files by work number
 static UCHAR Select_weapon_cd[2] = { PL00W03_PLW, PL04W04_PLW };     // weapon hand files by work number
-static LONG Select_cam_z = -20000;                                   // camera z, read by Select_pos_disp
+static LONG Select_cam_z = -20000;                                   // the camera's starting z (Select_pos_disp)
 
 static SELECT_WORK* Select_wk;     // work of the player select screen
 
@@ -88,6 +90,7 @@ static VOID Select_mask_init(VOID)
     setWH(&pMask->T[0][2], 160, 200);
     setRGB0(&pMask->T[0][2], 0, 0, 0);
     pMask->T[1][2] = pMask->T[0][2];
+    // semi-transparency rate 2: the tile's colour is subtracted from what is behind it
     SetDrawMode(&pMask->Dr_mode[0][0], 0, 0, GetTPage(0, 2, 320, 256), 0);
     pMask->Dr_mode[0][1] = pMask->Dr_mode[1][0] = pMask->Dr_mode[0][0];
     pMask->Dr_mode[1][1] = pMask->Dr_mode[0][1];
@@ -109,6 +112,7 @@ static VOID Select_mask_move(VOID)
         break;
     case 1:
         pMask->Kido += 4;
+        // from 0, the byte wraps on the 64th call: stop at full
         if (pMask->Kido == 0)
         {
             pMask->Kido = 0xFF;
@@ -154,6 +158,7 @@ static VOID Select_shade_init(VOID)
         SetTile(pTile);
         setWH(pTile, 160, 200);
         setRGB0(pTile, 0, 0, 0);
+        // these colours are replaced by Elem[].Kido whenever Select_shade_trans draws
         if (i != 0)
         {
             setXY0(pTile, 160, 40);
@@ -209,6 +214,7 @@ static VOID Select_shade_trans(VOID)
         addPrim(&G.Ot1[G.Cbuf_id][3], pTile);
         pElem++;
     } while (i-- != 0);
+    // added last, so it comes before the tiles in the ordering table entry
     addPrim(&G.Ot1[G.Cbuf_id][3], &pShade->Dr_mode[G.Cbuf_id]);
 }
 
@@ -236,7 +242,7 @@ static VOID Select_name_init(VOID)
 
     pName = &Select_wk->Name;
     pName->Mode = 0;
-    Clut = GetClut(0, 502);
+    Clut = GetClut(0, 502);         // where Select_init put the CLUT of SELECTH3.TIM
     pElem = pName->Elem;
     for (i = 0; i < 4; pElem++, i++)
     {
@@ -285,6 +291,7 @@ static VOID Select_name_move(VOID)
             pElem = &pName->Elem[0];
             pOther = &pName->Elem[2];
         }
+        // the table holds x, y for the first sprite, then for the second
         for (i = 0; i < 2; pElem++, i++)
         {
             Dx = (*pPos++ - pElem->X.L) / 40;
@@ -297,6 +304,7 @@ static VOID Select_name_move(VOID)
         pName->Timer = 40;
         break;
     case 3:
+        // the sprites also move on the frame that finds Timer at 0
         if (pName->Timer-- == 0)
         {
             pName->Mode++;
@@ -390,6 +398,7 @@ static VOID Select_panel_move(VOID)
     i = 1;
     do
     {
+        // Panel.Mode picks the opaque (0) or the semi-transparent (1) sprite
         pSprt = &pElem->S[G.Cbuf_id][pPanel->Mode];
         if (pPanel->Mode != 0)
         {
@@ -424,19 +433,23 @@ static VOID Select_main(VOID)
 static VOID Select_init(VOID)
 {
     Select_wk->Main_no++;
+    // SELECTH3.TIM, the texture of the names and panels, goes to texture page 21 (VRAM 320, 256)
+    // with its CLUT at row 22 (VRAM y 502): one store sets G.Ctpage and G.Cclut
     Cd_read(SELECTH3_TIM, (ULONG*)TIMFile, 0, "Selecth3.tim");
     *(USHORT*)&G.Ctpage = 0x1615;
     Mapping_tim((ULONG*)TIMFile);
+    // SELECTH.TIM stays in the TIM buffer as the background picture
     Bg_image_set(320, 240, 1);
     Cd_read(SELECTH_TIM, (ULONG*)TIMFile, 0, "Selecth.tim");
     Select_pl_set();
-    Bg_set_mode(0, 0);
+    Bg_set_mode(BG_MODE_PICTURE, 0);
     Select_wk->Cursor_no = 0;
     Select_mask_init();
     Select_view_init();
     Select_shade_init();
     Select_name_init();
     Select_panel_init();
+    // fade in from black: fade 0, subtractive
     Fade_set(0x200, -0x400, 7, 3);
     Fade_adjust(0, 0x2200, 0x101010, 0);
 }
@@ -464,6 +477,7 @@ static VOID Select_decide_mask_start(VOID)
 {
     Select_wk->Decide_no++;
     Select_wk->Mask.Kido = 0;
+    // tiles 1 and 2 are the left and right halves; the chosen half's goes behind its model
     Select_wk->Mask.Ot_flg.B[Select_wk->Cursor_no + 1] = 2;
     Select_mask_move();
     Select_wk->Panel.Mode = 1;
@@ -477,7 +491,7 @@ static VOID Select_decide_mask_wait(VOID)
     {
         Select_wk->Decide_no++;
         Select_wk->Shade.Mode++;
-        Bg_set_mode(2, 0);
+        Bg_set_mode(BG_MODE_CLEAR, 0);
         G.Enemy[Select_wk->Cursor_no ^ 1].Be_flg = 0;
         Select_wk->Timer = 0;
         Select_wk->Name.Mode = 2;
@@ -491,6 +505,7 @@ static VOID Select_decide_walk_set(VOID)
         Select_wk->Decide_no++;
         G.Enemy[Select_wk->Cursor_no ^ 1].Be_flg = 0;
         Select_wk->Timer = 40;
+        // the model starts at x -1568 or 1568; the middle of the screen is x 0
         Select_wk->Walk_spd = G.Enemy[Select_wk->Cursor_no].Pos_x / 40;
         Select_wk->Cam_spd = 20;
     }
@@ -501,7 +516,7 @@ static VOID Select_decide_walk(VOID)
     UCHAR unused[40];       // not used
 
     G.Enemy[Select_wk->Cursor_no].Pos_x -= Select_wk->Walk_spd;
-    G.Enemy[Select_wk->Cursor_no].Cdir_y += 8;
+    G.Enemy[Select_wk->Cursor_no].Cdir_y += 8;      // 4096 = one turn
     Select_wk->Room.Cut[0].View_p[2] += Select_wk->Cam_spd;
     Select_wk->Cam_spd += 10;
     Set_view(&Select_wk->Room.Cut[0]);
@@ -516,6 +531,7 @@ static VOID Select_decide_fade_out(VOID)
 {
     if (Select_wk->Timer-- == 0)
     {
+        // fade out to black
         Fade_set(0x200, 0x400, 7, 3);
         Fade_adjust(0, 0x200, 0x101010, 0);
         Select_wk->Decide_no++;
@@ -558,6 +574,8 @@ static VOID Select_pl_set(VOID)
     for (i = 0; i < 2; i++)
     {
         pEm = &G.Enemy[i];
+        // with the camera 20000 back and a projection distance of 1000, x -1568 and 1568 come
+        // out about 78 dots left and right of the screen's centre
         if (i != 0)
         {
             pTop = pPL01;
@@ -580,7 +598,9 @@ static VOID Select_pl_set(VOID)
         }
         pEm->Cdir_y = 1028;
         pEm->Poly_rgb = 0x808080;
-        *(ULONG*)&pEm->Routine_0 = 0;
+        *(ULONG*)&pEm->Routine_0 = 0;       // all four routine bytes
+        // the file's first word is the offset of its offset table: [0] and [1] motion data,
+        // [2] the model (TMD), [3] the texture (TIM)
         Cd_read(Select_pl_cd[i], (ULONG*)pTop, 0, "PLAYER PLD");
         pDir = (LONG*)(*(LONG*)pTop + (ULONG)pTop);
         pEm->pSeq_t_ptr = (ULONG*)(pDir[0] + (ULONG)pTop);
@@ -590,17 +610,23 @@ static VOID Select_pl_set(VOID)
         G.Ctpage = pEm->Tpage;
         Mapping_tmd(2, pEm->pTmd, pEm->Tpage, pEm->Clut);
         Tmd = (ULONG)pEm->pTmd;
-        pEm->Move_no = 2;
+        pEm->Move_no = 2;       // a motion of the weapon file (Select_pl_move)
         pEm->Move_cnt = 0;
+        // the TMD's first two object entries, after its 12-byte header and 28 bytes apart:
+        // triangles, then quadrangles
         pEm->pTmd = (ULONG*)(Tmd + 0xC);
         pEm->pTmd2 = (ULONG*)(Tmd + 0x28);
         Mapping_tim((ULONG*)(pDir[3] + (ULONG)pTop));
+        // the TIM is in VRAM now, so the part work is built over it
         PartsWork_set(pEm, pDir[3] + (ULONG)pTop);
         PartsWork_link(pEm, (ULONG*)pPacket);
         if (i != 0)
         {
             PARTS_W* pHair;     // the hair parts
 
+            // the right model: hide parts 15 and 16, and set up the hair chain, parts 17-20,
+            // which Op_PartsSort05 swings: positions, yaw and swing speeds, and flag 0x40 so
+            // that their world matrices are not computed from the parent with the other parts
             pEm->pSin_parts_ptr[15].Be_flg = 0;
             pEm->pSin_parts_ptr[16].Be_flg = 0;
             pHair = pEm->pSin_parts_ptr;
@@ -637,9 +663,10 @@ static VOID Select_pl_set(VOID)
         {
             PARTS_W* pParts;    // the body parts
 
+            // the left model: hang part 15 on part 2, and hide part 16
             pParts = pEm->pSin_parts_ptr;
             pParts[15].pSuper = &pEm->pSin_parts_ptr[2].Workm;
-            pParts[15].pOya = &pEm->pSin_parts_ptr[2];
+            pParts[15].pOya_parts = &pEm->pSin_parts_ptr[2];
             pParts[15].M.t[0] = -9;
             pParts[15].M.t[1] = 102;
             pParts[15].M.t[2] = -148;
@@ -649,7 +676,7 @@ static VOID Select_pl_set(VOID)
             RotMatrix(&pParts[15].Cdir, &pParts[15].M);
             pEm->pSin_parts_ptr[16].Be_flg = 0;
         }
-        pEm->Sc_id = 1;
+        pEm->Type = 1;
         pEm->Be_flg = 1;
     }
     G.Cclut = Clut;
@@ -670,6 +697,7 @@ static VOID Select_view_init(VOID)
     pLight = &Select_wk->Light;
     pCut->View_p[2] = -20000;
     pLight->Mag = 1;
+    // Mode not 0: Pos is the way each light shines
     pLight->Mode[0] = pLight->Mode[1] = pLight->Mode[2] = 1;
     pLight->Ambient[0] = 76;
     pLight->Ambient[1] = 76;
@@ -690,6 +718,8 @@ static VOID Select_view_init(VOID)
     pLight->L[0] = 20000;
     pLight->L[1] = 10000;
     pLight->L[2] = 20000;
+    // one camera region for cut 0, a square 25000 each way in x and z: both models stand inside,
+    // so Joint_trans2 draws them
     pVcut = &Select_wk->Vcut;
     pVcut->unk00 = 128;
     pVcut->nFloor = pVcut->Fcut = pVcut->Tcut = 0;
@@ -714,7 +744,9 @@ static VOID Select_pl_move(VOID)
         if (G.Enemy[i].Be_flg != 0)
         {
             G.pEm = &G.Enemy[i];
+            // plays motion Move_no of the model's weapon file, forward
             Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
+            // only the right model has the hair chain
             if (i != 0)
             {
                 Op_PartsSort05(G.pEm);
@@ -737,6 +769,7 @@ static VOID Select_weapon_set(VOID)
     ULONG i;                // work number
 
     pEm = G.Enemy;
+    // set once: both passes work on the first model's part 11
     pParts = &G.Enemy[0].pSin_parts_ptr[11];
     pHand = &pParts->Model;
     for (i = 0; i < 2; i++, pEm++)
@@ -746,18 +779,23 @@ static VOID Select_weapon_set(VOID)
         {
             pTop = SELECT_WEP1_LOAD_ADDR;
         }
+        // laid out as the player file is: offset table of motion data, model and picture
         Cd_read(Select_weapon_cd[i], (ULONG*)pTop, 0);
         pDir = (LONG*)(*(LONG*)pTop + (ULONG)pTop);
         pEm->pSub0_seq_t_ptr = (ULONG*)(pDir[0] + (ULONG)pTop);
         pEm->pSub0_kan_t_ptr = (KAN_HEAD*)(pDir[1] + (ULONG)pTop);
         OpenTIM((ULONG*)(pDir[3] + (ULONG)pTop));
         pTim = ReadTIM(&Tim);
+        // a 28 x 32 halfword rectangle of VRAM. For a texture page of 16-31, x is 100 halfwords
+        // into the page and y 224 lines into it; the first model's page is 23. For the second
+        // model's page, 5, the same sum gives a negative x
         pTim->prect->x = pEm->Tpage * 0x40 - 0x39C;
         pTim->prect->y = 0x1E0;
         pTim->prect->w = 0x1C;
         pTim->prect->h = 0x20;
         LoadImage(pTim->prect, pTim->paddr);
         DrawSync(0);
+        // 16 CLUT entries from x 224. The row comes from G.Player.Clut, not from pEm->Clut
         pTim->crect->x = 0xE0;
         pTim->crect->y = G.Player.Clut + 0x1E1;
         pTim->crect->w = 0x10;

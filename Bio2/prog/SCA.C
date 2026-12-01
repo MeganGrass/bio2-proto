@@ -22,9 +22,12 @@
 // globals without an initialiser
 SCA_RTN_FN Sca_shape_rtn_tbl[10];   // by SCA_DATA.Shape; Sca_init fills 1-9
 OBJ_MODEL_WORK* ScaOm_ptr;          // room object being pushed out of a box entry
-VECTOR Sca_ck_vec;                  // position copied by Sca_ck_hit
+VECTOR Sca_ck_vec;                  // position copied by Sca_ck_hit, read by Sca_get_type
+UCHAR Sca_unk_f[4];                 // unknown; no code names it
 
-static SCA_DATA* pTmp_sca;      // the koban handlers write a circle through it; bug: never set
+// the koban handlers build each end circle through it. bug: never set, so it stays 0 and the
+// circle is written to and read from address 0
+static SCA_DATA* pTmp_sca;      // entry for an end circle
 
 VOID Sca_nop0(VOID)
 {
@@ -43,6 +46,9 @@ VOID Sca_init(VOID)
     ULONG i;                        // area number
 
     p = (ULONG*)G.pRoom->pSca;
+    // the first entry follows the 0x18-byte header. In the file, words 0-3 of pArea hold the
+    // entry counts of areas 0-3; pArea[n] becomes the start of area n and pArea[4] the end of
+    // area 3. What pArea[4] held does not move any pointer
     pTop = (SCA_DATA*)((UCHAR*)p + 0x18);
     p++;
     Num = *p;
@@ -89,6 +95,7 @@ INT Sca_get_type(SVECTOR* pPos, SCA_DATA* pSca, USHORT R)
 
 ULONG Sca_get_area(VECTOR* pPos, SVECTOR* pOfs, LONG Cx, LONG Cz)
 {
+    // the sign bit of the z difference goes to bit 31 and that of x to bit 30, then both down
     return ((((pOfs->vz + pPos->vz) - Cz) & 0x80000000) | ((((pOfs->vx + pPos->vx) - Cx) & 0x80000000) >> 1)) >> 30;
 }
 
@@ -101,8 +108,8 @@ UCHAR Sca_ck_hit(VECTOR* pPos, USHORT R, UCHAR Attr)
     AT_POS* pAt_pos;                // the work's turned hit offset
     SHORT Area;                     // quadrant of the work in the room
     SHORT Ang;                      // angle of the entry's centre seen from the work, relative to its direction, folded to a quarter
-    USHORT A;                       // pAt_size->D radius, or the larger one
-    USHORT B;                       // pAt_size->W radius, or the smaller one
+    USHORT A;                       // the larger of the work's two radii (first set to D)
+    USHORT B;                       // the smaller one (first set to W)
     UCHAR Hit;                      // return value: 1 once an entry pushed the work
 
     G.pEm->Be_flg &= ~0x30;
@@ -112,10 +119,11 @@ UCHAR Sca_ck_hit(VECTOR* pPos, USHORT R, UCHAR Attr)
         return 0;
     }
     pAt_pos = G.pEm->pAt_pos;
-    Ofs.vx = pAt_pos->x;
-    Ofs.vz = pAt_pos->z;
+    Ofs.vx = pAt_pos->Atw_x;
+    Ofs.vz = pAt_pos->Atw_z;
     Ofs.vy = pAt_pos->y;
     Area = Sca_get_area(pPos, &Ofs, G.pRoom->pSca->Cx, G.pRoom->pSca->Cz);
+    // &pArea[Area] (pArea starts 4 bytes into the header); the functions below do the same
     {
         INT Off = Area * 4;         // byte offset of pArea[Area] in the header
         Off += 4;
@@ -133,12 +141,14 @@ UCHAR Sca_ck_hit(VECTOR* pPos, USHORT R, UCHAR Attr)
         {
             continue;
         }
+        // the halfword at Shape has the entry's Attr byte in its high half
         if ((Attr & (*(SHORT*)&pSca->Shape >> 8)) == 0)
         {
             if (pSca->Type & 0x80)
             {
-                if ((ULONG)(pAt_pos->x + pPos->vx - (pSca->X - R)) < pSca->W + R * 2 &&
-                    (ULONG)(pAt_pos->z + pPos->vz - (pSca->Z - R)) < pSca->D + R * 2)
+                // R is still the argument here, or the blend left by an earlier selected entry
+                if ((ULONG)(pAt_pos->Atw_x + pPos->vx - (pSca->X - R)) < pSca->W + R * 2 &&
+                    (ULONG)(pAt_pos->Atw_z + pPos->vz - (pSca->Z - R)) < pSca->D + R * 2)
                 {
                     G.pEm->Be_flg |= 0x20;
                 }
@@ -148,10 +158,14 @@ UCHAR Sca_ck_hit(VECTOR* pPos, USHORT R, UCHAR Attr)
         {
             if (G.pEm->pAt_size->W != G.pEm->pAt_size->D)
             {
-                // the two radii of the work are blended by its angle to the entry's centre
-                Ang = ratan2(pSca->Z + (pSca->D >> 1) - (pAt_pos->z + pPos->vz),
-                             pSca->X + (pSca->W >> 1) - (pAt_pos->x + pPos->vx)) - G.pEm->Cdir_y;
+                // the two radii of the work are blended by its angle to the entry's centre: W
+                // along the facing, D at a quarter turn from it. ratan2(z, x) grows toward +z
+                // while headings grow toward -z, so Cdir_y has the wrong relative sign: the angle
+                // is right when the work faces along x or z
+                Ang = ratan2(pSca->Z + (pSca->D >> 1) - (pAt_pos->Atw_z + pPos->vz),
+                             pSca->X + (pSca->W >> 1) - (pAt_pos->Atw_x + pPos->vx)) - G.pEm->Cdir_y;
                 Ang &= 0xFFF;
+                // fold the turn into 0-0x400, the angle from the facing line (ahead or behind)
                 if ((Ang & 0xC00) == 0xC00)
                 {
                     Ang = 0x1000 - Ang;
@@ -164,6 +178,8 @@ UCHAR Sca_ck_hit(VECTOR* pPos, USHORT R, UCHAR Attr)
                 {
                     Ang = 0x800 - Ang;
                 }
+                // from the smaller radius to the larger: by the sine when D is the larger, and
+                // by the cosine (so it falls from W) when W is
                 A = G.pEm->pAt_size->D;
                 B = G.pEm->pAt_size->W;
                 R = B + (((A - B) * rsin(Ang)) >> 12);
@@ -174,10 +190,11 @@ UCHAR Sca_ck_hit(VECTOR* pPos, USHORT R, UCHAR Attr)
                     R = B + (((A - B) * rcos(Ang)) >> 12);
                 }
             }
-            if ((ULONG)(pAt_pos->x + pPos->vx - (pSca->X - R)) < pSca->W + R * 2 &&
-                (ULONG)(pAt_pos->z + pPos->vz - (pSca->Z - R)) < pSca->D + R * 2)
+            if ((ULONG)(pAt_pos->Atw_x + pPos->vx - (pSca->X - R)) < pSca->W + R * 2 &&
+                (ULONG)(pAt_pos->Atw_z + pPos->vz - (pSca->Z - R)) < pSca->D + R * 2)
             {
                 Sca_shape_rtn_tbl[pSca->Shape](pSca, (VECTOR*)&G.pEm->Pos_x, (SVECTOR*)&G.pEm->Old_x, R);
+                // direction in bits 4-7, bit 3, Type bits 0-1
                 G.pEm->Sca_info = (Sca_get_side_dir(pPos, &Ofs, pSca) >> 4) + 8 + (pSca->Type & 3);
                 G.pEm->pSca_hit_data = pSca;
                 Hit |= 1;
@@ -228,6 +245,10 @@ INT Sca_ck_hit_om(OBJ_MODEL_WORK* pOm, UCHAR Attr)
                 R = pSize->W;
                 if (pSize->W != pSize->D)
                 {
+                    // one radius serves both axes: D when the object's point is within the
+                    // entry's x range and outside its z range (facing a z side), else W.
+                    // Zone >> 30 is 3 below the entry's range on that axis, 2 inside it and
+                    // 0 above it
                     Zone_x = (pAt->Ofs_x + pOm->M.t[0] - (pSca->X + pSca->W)) & 0x80000000;
                     Zone_x |= ((pAt->Ofs_x + pOm->M.t[0] - pSca->X) & 0x80000000) >> 1;
                     Zone_z = (pAt->Ofs_z + pOm->M.t[2] - (pSca->Z + pSca->D)) & 0x80000000;
@@ -376,23 +397,26 @@ ULONG Sca_hit_box(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
     LONG Z;                         // push along z to the nearer side
     LONG Zn;                        // push along z to the low side
 
-    X = pSca->W + pSca->X + R - (EM_OFS->x + pPos->vx) + 0x12;
-    Xn = pSca->X - R - (EM_OFS->x + pPos->vx) - 0x12;
+    // on each axis, the shorter of the two moves that put the point 18 beyond the grown edge
+    X = pSca->W + pSca->X + R - (EM_OFS->Atw_x + pPos->vx) + 0x12;
+    Xn = pSca->X - R - (EM_OFS->Atw_x + pPos->vx) - 0x12;
     if (-Xn < X)
     {
         X = Xn;
     }
-    Z = pSca->D + pSca->Z + R - (EM_OFS->z + pPos->vz) + 0x12;
-    Zn = pSca->Z - R - (EM_OFS->z + pPos->vz) - 0x12;
+    Z = pSca->D + pSca->Z + R - (EM_OFS->Atw_z + pPos->vz) + 0x12;
+    Zn = pSca->Z - R - (EM_OFS->Atw_z + pPos->vz) - 0x12;
     if (-Zn < Z)
     {
         Z = Zn;
     }
 
+    // bit 0: the x push is opposite in sign to the movement in x; bit 1: the same for z
     switch ((INT)((((X ^ (pPos->vx - pOld->vx)) & 0x80000000) >> 31) |
                   (((Z ^ (pPos->vz - pOld->vz)) & 0x80000000) >> 30)))
     {
     case 1:
+        // |X| of at most 400 (the sum is compared as a halfword)
         if ((USHORT)(ABS(X) + 400) <= 800)
         {
             pPos->vx += X;
@@ -447,28 +471,33 @@ ULONG Sca_hit_naname_a(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
     LONG Pz;                        // push along z
     LONG Tx;                        // x extent of the right triangle used for the push
 
-    Diag_z = (-R - pSca->D) * (EM_OFS->x + pPos->vx - (pSca->X - R));
+    // the wall moved out by R runs from (X - R, Z + D) to (X + W, Z - R); Diag_z is its z at
+    // the point's x, counted from Z + D
+    Diag_z = (-R - pSca->D) * (EM_OFS->Atw_x + pPos->vx - (pSca->X - R));
     Diag_z /= pSca->W + R;
 
-    if (Diag_z < EM_OFS->z + pPos->vz - (pSca->D + pSca->Z))
+    // past it, on the solid side
+    if (Diag_z < EM_OFS->Atw_z + pPos->vz - (pSca->D + pSca->Z))
     {
         X0 = (SHORT)(pSca->X / 18);
         Y0 = (pSca->D + pSca->Z) / 18;
         X1 = (pSca->W + pSca->X) / 18;
         Y1 = (SHORT)(pSca->Z / 18);
 
-        Tmp = (Y1 - Y0) * ((pOld->vx + EM_OFS->x) / 18) - (X1 - X0) * ((pOld->vz + EM_OFS->z) / 18) - X0 * Y1 + X1 * Y0;
+        // (Y1 - Y0)(x - X0) - (X1 - X0)(z - Y0) for the old position, multiplied out: its
+        // sign tells on which side of the wall itself (not moved by R) that position was
+        Tmp = (Y1 - Y0) * ((pOld->vx + EM_OFS->Atw_x) / 18) - (X1 - X0) * ((pOld->vz + EM_OFS->Atw_z) / 18) - X0 * Y1 + X1 * Y0;
 
         if (Tmp < 0)
         {
-            if ((ULONG)(EM_OFS->x + pPos->vx - pSca->X) < pSca->W + R &&
-                (ULONG)(EM_OFS->z + pPos->vz - pSca->Z) < pSca->D + R)
+            if ((ULONG)(EM_OFS->Atw_x + pPos->vx - pSca->X) < pSca->W + R &&
+                (ULONG)(EM_OFS->Atw_z + pPos->vz - pSca->Z) < pSca->D + R)
             {
                 LONG X;             // box push along x
                 LONG Z;             // box push along z
 
-                X = pSca->W + pSca->X + R - (EM_OFS->x + pPos->vx) + 0x12;
-                Z = pSca->D + pSca->Z + R - (EM_OFS->z + pPos->vz) + 0x12;
+                X = pSca->W + pSca->X + R - (EM_OFS->Atw_x + pPos->vx) + 0x12;
+                Z = pSca->D + pSca->Z + R - (EM_OFS->Atw_z + pPos->vz) + 0x12;
 
                 switch ((INT)((((X ^ (pPos->vx - pOld->vx)) & 0x80000000) >> 31) |
                               (((Z ^ (pPos->vz - pOld->vz)) & 0x80000000) >> 30)))
@@ -506,7 +535,11 @@ ULONG Sca_hit_naname_a(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
         }
         else
         {
-            Diag_z = EM_OFS->z + pPos->vz - (pSca->D + pSca->Z) - Diag_z;
+            // the point, and the places on the moved wall at its x and at its z, make a right
+            // triangle with its right angle at the point and legs Tx (in x) and Diag_z (in z).
+            // (Px, Pz) is the height of that triangle onto the wall, the shortest way back.
+            // The other slanted walls and the diamond push in the same way
+            Diag_z = EM_OFS->Atw_z + pPos->vz - (pSca->D + pSca->Z) - Diag_z;
             Tx = (pSca->W + R) * Diag_z / (pSca->D + R);
 
             Px = (Tx * Diag_z * Diag_z) / (Tx * Tx + Diag_z * Diag_z);
@@ -536,28 +569,29 @@ ULONG Sca_hit_naname_d(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
 
     Wx = pSca->W + pSca->X;
     Dz = pSca->D + pSca->Z;
-    Diag_z = (pSca->Z - (Dz + R)) * (EM_OFS->x + pPos->vx - pSca->X);
+    // the moved wall runs from (X, Z + D + R) to (X + W + R, Z); Diag_z counts from Z + D + R
+    Diag_z = (pSca->Z - (Dz + R)) * (EM_OFS->Atw_x + pPos->vx - pSca->X);
     Diag_z /= Wx + R - pSca->X;
 
-    if (EM_OFS->z + pPos->vz - (Dz + R) < Diag_z)
+    if (EM_OFS->Atw_z + pPos->vz - (Dz + R) < Diag_z)
     {
         X0 = (SHORT)(pSca->X / 18);
         Y0 = (SHORT)(Dz / 18);
         X1 = (SHORT)(Wx / 18);
         Y1 = (SHORT)(pSca->Z / 18);
 
-        Tmp = (Y1 - Y0) * ((pOld->vx + EM_OFS->x) / 18) - (X1 - X0) * ((pOld->vz + EM_OFS->z) / 18) - X0 * Y1 + X1 * Y0;
+        Tmp = (Y1 - Y0) * ((pOld->vx + EM_OFS->Atw_x) / 18) - (X1 - X0) * ((pOld->vz + EM_OFS->Atw_z) / 18) - X0 * Y1 + X1 * Y0;
 
         if (Tmp > 0)
         {
-            if ((ULONG)(EM_OFS->x + pPos->vx - (pSca->X - R)) < pSca->W + R &&
-                (ULONG)(EM_OFS->z + pPos->vz - (pSca->Z - R)) < pSca->D + R)
+            if ((ULONG)(EM_OFS->Atw_x + pPos->vx - (pSca->X - R)) < pSca->W + R &&
+                (ULONG)(EM_OFS->Atw_z + pPos->vz - (pSca->Z - R)) < pSca->D + R)
             {
                 LONG X;             // box push along x
                 LONG Z;             // box push along z
 
-                X = pSca->X - R - (EM_OFS->x + pPos->vx) - 0x12;
-                Z = pSca->Z - R - (EM_OFS->z + pPos->vz) - 0x12;
+                X = pSca->X - R - (EM_OFS->Atw_x + pPos->vx) - 0x12;
+                Z = pSca->Z - R - (EM_OFS->Atw_z + pPos->vz) - 0x12;
 
                 switch ((INT)((((X ^ (pPos->vx - pOld->vx)) & 0x80000000) >> 31) |
                               (((Z ^ (pPos->vz - pOld->vz)) & 0x80000000) >> 30)))
@@ -595,7 +629,7 @@ ULONG Sca_hit_naname_d(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
         }
         else
         {
-            Diag_z = EM_OFS->z + pPos->vz - (Dz + R) - Diag_z;
+            Diag_z = EM_OFS->Atw_z + pPos->vz - (Dz + R) - Diag_z;
             Tx = (Wx + R - pSca->X) * Diag_z / (Dz + R - pSca->Z);
 
             Px = (Tx * Diag_z * Diag_z) / (Tx * Tx + Diag_z * Diag_z);
@@ -625,28 +659,29 @@ ULONG Sca_hit_naname_b(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
 
     Wx = pSca->W + pSca->X;
     Dz = pSca->D + pSca->Z;
-    Diag_z = (Dz - (pSca->Z - R)) * (EM_OFS->x + pPos->vx - pSca->X);
+    // the moved wall runs from (X, Z - R) to (X + W + R, Z + D); Diag_z counts from Z - R
+    Diag_z = (Dz - (pSca->Z - R)) * (EM_OFS->Atw_x + pPos->vx - pSca->X);
     Diag_z /= Wx + R - pSca->X;
 
-    if (Diag_z < EM_OFS->z + pPos->vz - (pSca->Z - R))
+    if (Diag_z < EM_OFS->Atw_z + pPos->vz - (pSca->Z - R))
     {
         X0 = (SHORT)(pSca->X / 18);
         Y0 = (SHORT)(pSca->Z / 18);
         X1 = (SHORT)(Wx / 18);
         Y1 = (SHORT)(Dz / 18);
 
-        Tmp = (Y1 - Y0) * ((pOld->vx + EM_OFS->x) / 18) - (X1 - X0) * ((pOld->vz + EM_OFS->z) / 18) - X0 * Y1 + X1 * Y0;
+        Tmp = (Y1 - Y0) * ((pOld->vx + EM_OFS->Atw_x) / 18) - (X1 - X0) * ((pOld->vz + EM_OFS->Atw_z) / 18) - X0 * Y1 + X1 * Y0;
 
         if (Tmp < 0)
         {
-            if ((ULONG)(EM_OFS->x + pPos->vx - (pSca->X - R)) < pSca->W + R &&
-                (ULONG)(EM_OFS->z + pPos->vz - pSca->Z) < pSca->D + R)
+            if ((ULONG)(EM_OFS->Atw_x + pPos->vx - (pSca->X - R)) < pSca->W + R &&
+                (ULONG)(EM_OFS->Atw_z + pPos->vz - pSca->Z) < pSca->D + R)
             {
                 LONG X;             // box push along x
                 LONG Z;             // box push along z
 
-                X = pSca->X - R - (EM_OFS->x + pPos->vx) - 0x12;
-                Z = Dz + R - (EM_OFS->z + pPos->vz) + 0x12;
+                X = pSca->X - R - (EM_OFS->Atw_x + pPos->vx) - 0x12;
+                Z = Dz + R - (EM_OFS->Atw_z + pPos->vz) + 0x12;
 
                 switch ((INT)((((X ^ (pPos->vx - pOld->vx)) & 0x80000000) >> 31) |
                               (((Z ^ (pPos->vz - pOld->vz)) & 0x80000000) >> 30)))
@@ -684,7 +719,7 @@ ULONG Sca_hit_naname_b(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
         }
         else
         {
-            Diag_z = EM_OFS->z + pPos->vz - (pSca->Z - R) - Diag_z;
+            Diag_z = EM_OFS->Atw_z + pPos->vz - (pSca->Z - R) - Diag_z;
             Tx = (Wx + R - pSca->X) * Diag_z / (Dz - (pSca->Z - R));
 
             Px = (Tx * Diag_z * Diag_z) / (Tx * Tx + Diag_z * Diag_z);
@@ -714,28 +749,29 @@ ULONG Sca_hit_naname_c(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
 
     Wx = pSca->W + pSca->X;
     Dz = pSca->D + pSca->Z;
-    Diag_z = (Dz + R - pSca->Z) * (EM_OFS->x + pPos->vx - (pSca->X - R));
+    // the moved wall runs from (X - R, Z) to (X + W, Z + D + R); Diag_z counts from Z
+    Diag_z = (Dz + R - pSca->Z) * (EM_OFS->Atw_x + pPos->vx - (pSca->X - R));
     Diag_z /= Wx - (pSca->X - R);
 
-    if (EM_OFS->z + pPos->vz - pSca->Z < Diag_z)
+    if (EM_OFS->Atw_z + pPos->vz - pSca->Z < Diag_z)
     {
         X0 = (SHORT)(pSca->X / 18);
         Y0 = (SHORT)(pSca->Z / 18);
         X1 = (SHORT)(Wx / 18);
         Y1 = (SHORT)(Dz / 18);
 
-        Tmp = (Y1 - Y0) * ((pOld->vx + EM_OFS->x) / 18) - (X1 - X0) * ((pOld->vz + EM_OFS->z) / 18) - X0 * Y1 + X1 * Y0;
+        Tmp = (Y1 - Y0) * ((pOld->vx + EM_OFS->Atw_x) / 18) - (X1 - X0) * ((pOld->vz + EM_OFS->Atw_z) / 18) - X0 * Y1 + X1 * Y0;
 
         if (Tmp > 0)
         {
-            if ((ULONG)(EM_OFS->x + pPos->vx - pSca->X) < pSca->W + R &&
-                (ULONG)(EM_OFS->z + pPos->vz - (pSca->Z - R)) < pSca->D + R)
+            if ((ULONG)(EM_OFS->Atw_x + pPos->vx - pSca->X) < pSca->W + R &&
+                (ULONG)(EM_OFS->Atw_z + pPos->vz - (pSca->Z - R)) < pSca->D + R)
             {
                 LONG X;             // box push along x
                 LONG Z;             // box push along z
 
-                Z = pSca->Z - R - (EM_OFS->z + pPos->vz) - 0x12;
-                X = Wx + R - (EM_OFS->x + pPos->vx) + 0x12;
+                Z = pSca->Z - R - (EM_OFS->Atw_z + pPos->vz) - 0x12;
+                X = Wx + R - (EM_OFS->Atw_x + pPos->vx) + 0x12;
 
                 switch ((INT)((((X ^ (pPos->vx - pOld->vx)) & 0x80000000) >> 31) |
                               (((Z ^ (pPos->vz - pOld->vz)) & 0x80000000) >> 30)))
@@ -773,7 +809,7 @@ ULONG Sca_hit_naname_c(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
         }
         else
         {
-            Diag_z = EM_OFS->z + pPos->vz - pSca->Z - Diag_z;
+            Diag_z = EM_OFS->Atw_z + pPos->vz - pSca->Z - Diag_z;
             Tx = (Wx - (pSca->X - R)) * Diag_z / (Dz + R - pSca->Z);
 
             Px = (Tx * Diag_z * Diag_z) / (Tx * Tx + Diag_z * Diag_z);
@@ -805,24 +841,27 @@ ULONG Sca_hit_hishi(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
     Cz = pSca->Z + (pSca->D >> 1);
 
     pAt = EM_OFS;
-    Ofs.vx = pAt->x;
-    Ofs.vz = pAt->z;
+    Ofs.vx = pAt->Atw_x;
+    Ofs.vz = pAt->Atw_z;
     Ofs.vy = pAt->y;
     Area = Sca_get_area(pPos, &Ofs, Cx, Cz);
 
+    // each quadrant about the centre has one edge, between the diamond's two tips there (the
+    // tips lie R outside the rectangle). ZZ is first the edge's z at the point's x, counted
+    // from the z the case subtracts; a point on the centre's side of the edge is pushed out
     switch (Area)
     {
-    case 0:
+    case 0:     // x and z at or above the centre
     {
         LONG Px;                    // push along x
         LONG Pz;                    // push along z
 
-        ZZ = (Cz - (Dz + R)) * (pAt->x + pPos->vx - Cx);
+        ZZ = (Cz - (Dz + R)) * (pAt->Atw_x + pPos->vx - Cx);
         ZZ /= Wx + R - Cx;
 
-        if (pAt->z + pPos->vz - (Dz + R) < ZZ)
+        if (pAt->Atw_z + pPos->vz - (Dz + R) < ZZ)
         {
-            ZZ = pAt->z + pPos->vz - (Dz + R) - ZZ;
+            ZZ = pAt->Atw_z + pPos->vz - (Dz + R) - ZZ;
             XX = (Wx + R - Cx) * ZZ / (Dz + R - Cz);
 
             Px = (XX * ZZ * ZZ) / (XX * XX + ZZ * ZZ);
@@ -834,17 +873,17 @@ ULONG Sca_hit_hishi(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
         }
         break;
     }
-    case 1:
+    case 1:     // x below the centre, z not
     {
         LONG Px;                    // push along x
         LONG Pz;                    // push along z
 
-        ZZ = (Dz + R - Cz) * (pAt->x + pPos->vx - (pSca->X - R));
+        ZZ = (Dz + R - Cz) * (pAt->Atw_x + pPos->vx - (pSca->X - R));
         ZZ /= Cx - (pSca->X - R);
 
-        if (pAt->z + pPos->vz - Cz < ZZ)
+        if (pAt->Atw_z + pPos->vz - Cz < ZZ)
         {
-            ZZ = pAt->z + pPos->vz - Cz - ZZ;
+            ZZ = pAt->Atw_z + pPos->vz - Cz - ZZ;
             XX = (Cx - (pSca->X - R)) * ZZ / (Dz + R - Cz);
 
             Px = (XX * ZZ * ZZ) / (XX * XX + ZZ * ZZ);
@@ -856,17 +895,17 @@ ULONG Sca_hit_hishi(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
         }
         break;
     }
-    case 2:
+    case 2:     // z below the centre, x not
     {
         LONG Px;                    // push along x
         LONG Pz;                    // push along z
 
-        ZZ = (Cz - (pSca->Z - R)) * (pAt->x + pPos->vx - Cx);
+        ZZ = (Cz - (pSca->Z - R)) * (pAt->Atw_x + pPos->vx - Cx);
         ZZ /= Wx + R - Cx;
 
-        if (ZZ < pAt->z + pPos->vz - (pSca->Z - R))
+        if (ZZ < pAt->Atw_z + pPos->vz - (pSca->Z - R))
         {
-            ZZ = pAt->z + pPos->vz - (pSca->Z - R) - ZZ;
+            ZZ = pAt->Atw_z + pPos->vz - (pSca->Z - R) - ZZ;
             XX = (Wx + R - Cx) * ZZ / (Cz - (pSca->Z - R));
 
             Px = (XX * ZZ * ZZ) / (XX * XX + ZZ * ZZ);
@@ -878,17 +917,17 @@ ULONG Sca_hit_hishi(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
         }
         break;
     }
-    case 3:
+    case 3:     // x and z below the centre
     {
         LONG Px;                    // push along x
         LONG Pz;                    // push along z
 
-        ZZ = (pSca->Z - R - Cz) * (pAt->x + pPos->vx - (pSca->X - R));
+        ZZ = (pSca->Z - R - Cz) * (pAt->Atw_x + pPos->vx - (pSca->X - R));
         ZZ /= Cx - (pSca->X - R);
 
-        if (ZZ < pAt->z + pPos->vz - Cz)
+        if (ZZ < pAt->Atw_z + pPos->vz - Cz)
         {
-            ZZ = pAt->z + pPos->vz - Cz - ZZ;
+            ZZ = pAt->Atw_z + pPos->vz - Cz - ZZ;
             XX = (Cx - (pSca->X - R)) * ZZ / (Cz - (pSca->Z - R));
 
             Px = (XX * ZZ * ZZ) / (XX * XX + ZZ * ZZ);
@@ -913,13 +952,15 @@ ULONG Sca_hit_circle(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
     LONG Pen;                       // depth of the overlap
 
     Half = pSca->W >> 1;
-    Dx = EM_OFS->x + pPos->vx - (pSca->X + Half);
-    Dz = EM_OFS->z + pPos->vz - (pSca->Z + Half);
+    Dx = EM_OFS->Atw_x + pPos->vx - (pSca->X + Half);
+    Dz = EM_OFS->Atw_z + pPos->vz - (pSca->Z + Half);
     Pen = Half + R;
     Dist = SquareRoot0(Dx * Dx + Dz * Dz);
     Pen -= Dist;
     if (Pen > 0)
     {
+        // push the point away from the centre by about the overlap; 1 more than the distance
+        // as divisor avoids dividing by 0 (at the very centre the push is 0)
         Dist++;
         Dx = Dx * Pen / Dist;
         Dz = Dz * Pen / Dist;
@@ -941,7 +982,9 @@ ULONG Sca_hit_koban_x(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
     X1 = pSca->W + pSca->X - (pSca->D >> 1);
     X0 = pSca->X + (pSca->D >> 1);
 
-    switch ((((EM_OFS->x + pPos->vx - X1) & 0x80000000) | (((EM_OFS->x + pPos->vx - X0) & 0x80000000) >> 1)) >> 30)
+    // bit 1: the point's x is below X1; bit 0: below X0. So 2 is between the two centres,
+    // 3 is the low end and 0 the high end
+    switch ((((EM_OFS->Atw_x + pPos->vx - X1) & 0x80000000) | (((EM_OFS->Atw_x + pPos->vx - X0) & 0x80000000) >> 1)) >> 30)
     {
     case 2:
         Sca_hit_box(pSca, pPos, pOld, R);
@@ -971,7 +1014,8 @@ ULONG Sca_hit_koban_z(SCA_DATA* pSca, VECTOR* pPos, SVECTOR* pOld, USHORT R)
     Z1 = pSca->D + pSca->Z - (pSca->W >> 1);
     Z0 = pSca->Z + (pSca->W >> 1);
 
-    switch ((((EM_OFS->z + pPos->vz - Z1) & 0x80000000) | (((EM_OFS->z + pPos->vz - Z0) & 0x80000000) >> 1)) >> 30)
+    // as in Sca_hit_koban_x, with z
+    switch ((((EM_OFS->Atw_z + pPos->vz - Z1) & 0x80000000) | (((EM_OFS->Atw_z + pPos->vz - Z0) & 0x80000000) >> 1)) >> 30)
     {
     case 2:
         Sca_hit_box(pSca, pPos, pOld, R);
@@ -1000,6 +1044,7 @@ ULONG Sca_hit_box_om(SCA_DATA* pSca, OBJ_MODEL_WORK* pOm, USHORT R)
     LONG Z;                         // push along z to the nearer side
     LONG Zn;                        // push along z to the low side
 
+    // the choice of push is that of Sca_hit_box
     ScaOm_ptr = pOm;
     X = pSca->W + pSca->X + R - (pOm->pAt_size->Ofs_x + pOm->M.t[0]) + 0x12;
     Xn = pSca->X - R - (pOm->pAt_size->Ofs_x + pOm->M.t[0]) - 0x12;
@@ -1095,6 +1140,11 @@ INT Sca_ck_line(VECTOR* pVec, UCHAR Area, USHORT Mask, USHORT Id)
         {
             continue;
         }
+        // for each diagonal, two segments cross when each one's ends lie on different sides of
+        // the other. The y of a cross product of two x/z vectors gives the side by its sign.
+        // First the diagonal from (X1, Z0) to (X0, Z1): are the start and the end of the
+        // movement on different sides of it, and its two corners on different sides of the
+        // movement? (normalising one corner vector keeps its direction)
         Edge.vx = X0 - X1;
         Edge.vz = Z1 - Z0;
         Edge.vy = 0;
@@ -1123,6 +1173,7 @@ INT Sca_ck_line(VECTOR* pVec, UCHAR Area, USHORT Mask, USHORT Id)
                 return 1;
             }
         }
+        // then the diagonal from (X0, Z0) to (X1, Z1)
         Edge.vx = X1 - X0;
         Edge.vz = Z1 - Z0;
         Edge.vy = 0;
@@ -1189,6 +1240,7 @@ INT Sca_ck_line_pos(VECTOR* pVec, UCHAR Area, VECTOR* pPos, UCHAR Floor)
         {
             continue;
         }
+        // the two diagonal tests of Sca_ck_line
         Edge.vx = X0 - X1;
         Edge.vz = Z1 - Z0;
         Edge.vy = 0;

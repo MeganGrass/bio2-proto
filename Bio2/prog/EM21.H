@@ -13,75 +13,74 @@
 
 #include "DEF\TYPES.H"
 
-// the crow's use of ENEMY_WORK.Free
+// the layout of ENEMY_WORK.Free used by the crow
 struct tagEM21_FREE_WORK
 {
     UCHAR Oba_hit;              // result of Oba_ck_hit with the player
     UCHAR Sca_hit;              // result of Sca_ck_hit
-    UCHAR Sight_flg;            // EM21_SIGHT_SEE_PL, the bit of Sight_ck_pl that is kept
-    UCHAR Mot_end;              // set when the idle or flight motion ends
+    UCHAR Sight_flg;            // EM21_SIGHT_SEE_PL, only on a frame whose finished check saw him
+    UCHAR Mot_end;              // set when a perched pause or motion, or a flight motion, ends
     UCHAR Rnd;                  // a random byte, drawn every frame
     UCHAR Cnt;                  // frame counter of the running routine
-    UCHAR Atk_cnt;              // attacks made since the last touchdown; 3 or more ends attacking
+    UCHAR Atk_cnt;              // counted by the grab moves, 4 with him too far below; 3 or more: no attack
     UCHAR Cnt2;                 // turn side of Em21_near_turn; effects left in Em21_mv_crash
-    UCHAR Sig_sent;             // set when this crow raised an EM21_SIG_* bit
+    UCHAR Sig_sent;             // set when this crow raised a grab, release or player death signal
     UCHAR unk09;                // unknown
     UCHAR unk0A;                // set at take-off, cleared at touchdown; not read
-    UCHAR Atk_flg;              // this crow may start an attack
+    UCHAR Atk_flg;              // this crow may attack
     USHORT Pl_dist;             // x/z distance to the player
     USHORT Turn;                // turn per frame
     UCHAR unk10[4];             // unknown
-    SHORT Spd_y;                // speed along y
-    SHORT Acc_y;                // added to Spd_x by Em21_mv_crash and Em21_sce_crash
+    SHORT Spd_y;                // speed along y (down is positive)
+    SHORT Acc_y;                // added to Spd_x (not Spd_y) by Em21_mv_crash and Em21_sce_crash
     SHORT Fall_acc;             // added to Spd_y while falling dead
-    SHORT Base_y;               // y position at set-up
-    SHORT Pl_dy;                // player's y minus the crow's y
+    SHORT Base_y;               // y at set-up, taken as the starting floor's height
+    SHORT Pl_dy;                // player's y minus the crow's: positive with the crow above him
 };
 
 #define EM21_FREE(p)        ((EM21_FREE_WORK*)(p)->Free)
 
-#define EM21_SIGHT_SEE_PL   0x01        // Sight_flg: the last sight check saw the player
-
-// bits of G.Room_enemy_flg, shared by the crows; Em21_Init stores the number of crows << 4
-#define EM21_SIG_NEW_ATK    0x800       // a crow with Atk_flg died: one without it takes it over
-#define EM21_SIG_FEED       0x1000      // after a player death: perched crows change to moves 1-3
-#define EM21_SIG_PL_DEAD    0x2000      // the player was killed
-#define EM21_SIG_RELEASE    0x4000      // the grab ended
-#define EM21_SIG_GRAB       0x8000      // a crow grabbed the player
+#define EM21_SIGHT_SEE_PL   0x01        // Sight_flg: a sight check finished this frame and saw the player
 
 #ifdef _EM21_C_
 
 // prototypes
 
 /*
-    per-frame routine of the crow: draws EM21_FREE's random byte. With Room_flg
-    bit 0x1F set, a crow in Routine_0 4 with Sc_id bit 6 starts dying; with bit
-    0x1D set, a held player is released. Unless STOP_ENEMY_MOVE is set (Sc_id
-    bit 5 overrides it) sets floor and ground height, runs the Routine_0 routine
-    and does the collision work. Then places the shadow
+    per-frame routine of the crow: draws EM21_FREE's random byte. With
+    ROOM_EVENT_31 set, a crow in Routine_0 4 with Type bit 6 starts dying and
+    clears the flag; with ROOM_EVENT_29 set, a held player is moved on to the
+    release. Unless STOP_ENEMY_MOVE is set (Type bit 5 overrides it) sets floor
+    and ground height, runs the Routine_0 routine and does the collision work.
+    Then draws the shadow
  */
 static VOID Em21(VOID);
 
 /*
-    routine 0: sets up the crow, locks the player's neck, stores the number of
-    crows in Room_enemy_flg and clears the work area. Sc_id bit 4 clear lets the
-    crow attack; with Sc_id bit 6 set it starts in Routine_0 4
+    routine 0: sets up the crow in Routine_0 1, sets the player's whole
+    Neck_flg to NECK_FLG_DISABLE, overwrites Room_enemy_flg with 16 times the
+    number of crows Em_id_count finds at this point, clears ENEMY_WORK.Free and
+    raises the crow by 400. With Type bit 4 clear the crow may attack; with Type
+    bit 6 set it starts in Routine_0 4
  */
 static VOID Em21_Init(VOID);
 
 /*
     routine 1: checks the sight, takes the distance and height to the player,
     reacts to the other crows' signals and runs the branch and move routines of
-    Routine_1. Sets one of Be_flg bits 29-31 by the height difference (29 and
-    31 only within 6000), sizes the shadow, and takes over Atk_flg after
-    EM21_SIG_NEW_ATK
+    Routine_1. Then sets the weapon aim that can hit the crow: up when it is
+    more than 4000 above the player, down when less than 800 above him (or
+    below), both only within 6000, and level between. Calls Em21_kage_set, and
+    takes over Atk_flg after EM21_SIG_NEW_ATK
  */
 static VOID Em21_Move(VOID);
 
 /*
-    branch routine of the perched moves: at the end of a motion turns a little
-    and picks one of the four at random. Takes off when the player comes near,
-    on ROOM_PF_FIRE, and on EM21_SIG_FEED picks one of moves 1-3
+    branch routine of the perched moves 0-3: when Mot_end is set, turns a little
+    and picks one of the four at random. Takes off while the crow is less than
+    5400 above the player and he is within 5000 (10000 with Type bit 7), or
+    fires (ROOM_PF_FIRE). While EM21_SIG_FEED is set it starts one of moves 1-3
+    anew every frame, which also overrides a take-off
  */
 static VOID Em21_mv_wait_br(VOID);
 
@@ -126,7 +125,9 @@ static VOID Em21_mv_up_br(VOID);
 static VOID Em21_mv_up(VOID);
 
 /*
-    flutters toward the player for a random time, then goes to the flight
+    hovers: turns toward the player and bobs up or down without moving forward,
+    for Rnd & 0x32 frames (0, 2, 16, 18, 32, 34, 48 or 50, plus one), then goes
+    to the flight
  */
 static VOID Em21_mv_hover(VOID);
 
@@ -152,22 +153,23 @@ static VOID Em21_mv_touchdown_br(VOID);
 static VOID Em21_mv_touchdown(VOID);
 
 /*
-    flight checks: at the end of a motion keeps flying (15 in 16), hovers, or
-    leaves with Em21_land_ck, which also runs after three attacks. A crow with
-    Atk_flg that sees the player within 10000 attacks: Sc_id bit 7 picks the
-    swoop, otherwise the grab
+    flight checks: when the motion ends, keeps flying (15 in 16), else hovers or
+    calls Em21_land_ck at random; with Atk_cnt 3 or more it calls Em21_land_ck.
+    A crow with Atk_flg and Atk_cnt below 3 attacks when a finished sight check
+    sees the player within 10000: with Type bit 7 it swoops, else it grabs
  */
 static VOID Em21_mv_flight_br(VOID);
 
 /*
-    flight with one of two motions, turning toward the player; after three
-    attacks it turns only on some frames
+    flight with one of two motions, turning toward the player; with Atk_cnt 3 or
+    more it turns only on some frames
  */
 static VOID Em21_mv_flight(VOID);
 
 /*
-    gives up the swoop without Atk_flg, near the player, or when more than 5400
-    above him
+    gives up the swoop without Atk_flg (climbs), within 2500 of the player
+    (flees), or when more than 5400 above him (climbs, and starts no attack of
+    its own before a touchdown)
  */
 static VOID Em21_mv_crash_f_br(VOID);
 
@@ -178,34 +180,42 @@ static VOID Em21_mv_crash_f_br(VOID);
 static VOID Em21_mv_crash_f(VOID);
 
 /*
-    breaks off the swoop on a wall or a blocked line, or when more than 5400
-    above the player
+    breaks off the swoop on a wall or a blocked line (flees), or when more than
+    5400 above the player (climbs, and starts no attack of its own before a
+    touchdown)
  */
 static VOID Em21_mv_crash_br(VOID);
 
 /*
-    swoop: dives at the player and speeds on. On a hit takes 4 life, starts the
-    player's damage routine (side by facing), or the death routine, and splashes
-    blood
+    swoop: dives at the player, speeding up (slowing again after a hit), and
+    pulls out upward. It sets Be_flg bits 1 and 6, which take the crow out of
+    the collisions between works and with room objects. They are cleared when
+    the swoop runs its full time; a branch routine that breaks it off leaves
+    them set. A hit after the first 10 frames takes 4 life, starts the player's
+    damage routine (picked by facing), or his death routine when his life is
+    gone, adds to the damage patches on his texture (Pl_move_vram_add) and spawns
+    effects. Swoops do not count in Atk_cnt
  */
 static VOID Em21_mv_crash(VOID);
 
 /*
-    branch routine of the grab moves: gives up without Atk_flg, or when more than
-    5400 above the player
+    branch routine of the grab moves (12, 13, 15 and 16): gives up without
+    Atk_flg (flees), or when more than 5400 above the player (climbs, and starts
+    no attack of its own before a touchdown)
  */
 static VOID Em21_mv_peck_br(VOID);
 
 /*
     flies at the player; on contact takes 8 life, starts the player's grabbed
-    routine and goes to Em21_mv_peck
+    routine and goes to Em21_mv_peck. It gives up when Cnt runs out; this move
+    does not set Cnt first, so the limit is what an earlier move left
  */
 static VOID Em21_mv_peck_f(VOID);
 
 /*
-    pecks the grabbed player until Timer0, which Gacha_ch drains faster, runs
-    out, then flees and signals the release. A player with negative life dies
-    when the peck starts
+    pecks the grabbed player until Timer0 runs out (from 100, by 1 a frame and
+    3 more on a new pad press, Gacha_ch), then releases him, signals the release
+    and flees. A player with negative life dies when the peck starts
  */
 static VOID Em21_mv_peck(VOID);
 
@@ -225,28 +235,33 @@ static VOID Em21_mv_flee(VOID);
 static VOID Em21_mv_join_f(VOID);
 
 /*
-    one peck of a joining crow: takes 4 life
+    pecking along with a grab: takes 4 life once, then keeps playing the peck
+    motion until its branch routine or a signal moves it on
  */
 static VOID Em21_mv_join(VOID);
 
 /*
-    flies down to the dead player and lands within 1000
+    flies down toward the dead player and, within 1000 of him and lower than 750
+    above the ground, goes to the touchdown
  */
 static VOID Em21_mv_feed(VOID);
 
 /*
-    routine 3: sets the crow's bit in Enemy_flg and runs the death routine of
-    Routine_1
+    routine 3: sets the enemy's flag in Enemy_flg and runs the death routine of
+    Routine_1, which a hit sets to the weapon number or the blast's Blast_rtn
+    entry
  */
 static VOID Em21_Die(VOID);
 
 /*
-    falls rolling to 400 above the ground, then goes to the dead routine
+    falls rolling to 400 above the ground, then goes to the dead routine. At the
+    start, a crow with Atk_flg raises EM21_SIG_NEW_ATK
  */
 static VOID Em21_die_fall(VOID);
 
 /*
-    blows the body parts apart and removes them 51 frames later
+    blows the body parts apart and removes them 51 frames later, then goes to
+    dead routine 1. Raises EM21_SIG_NEW_ATK as Em21_die_fall does
  */
 static VOID Em21_die_bomb(VOID);
 
@@ -256,26 +271,29 @@ static VOID Em21_die_bomb(VOID);
 static VOID Em21_die_fall_ef(VOID);
 
 /*
-    empty routine of Routine_0 2, 5 and 6
+    empty routine of Routine_0 2, 5 and 6. A crow put in Routine_0 2, as by a
+    hit that does no damage while its Life is 0, stays there
  */
 static VOID Em21_Damage(VOID);
 
 /*
     routine 4: sets floor and ground height, takes the distance and height to
-    the player and runs the scripted routine of Routine_1; Room_flg bit 0x1D
-    forces routine 3
+    the player and runs the scripted routine of Routine_1. While ROOM_EVENT_29
+    is set, any other scripted routine is replaced by 3 (circling). It does not
+    set the aim bits of Be_flg, which Weapon_at_ck tests
  */
 static VOID Em21_Scenario(VOID);
 
 /*
-    scripted: climbs while turning toward the player until 2000 below him in y,
-    then rushes
+    scripted: climbs while turning toward the player until more than 2000 above
+    him, then rushes
  */
 static VOID Em21_sce_up(VOID);
 
 /*
     scripted: flies at the player; on contact starts the player's routine of
-    Em21_pldm01 and sets Room_flg bit 0x1C
+    Em21_pldm01 (unless he is already in a held routine, Routine_0 5), goes to
+    Em21_sce_cling and sets ROOM_EVENT_28
  */
 static VOID Em21_sce_rush(VOID);
 
@@ -285,12 +303,16 @@ static VOID Em21_sce_rush(VOID);
 static VOID Em21_sce_cling(VOID);
 
 /*
-    scripted: turns away climbing, then rushes again
+    scripted: turns about half a circle climbing, flies on while sinking, then
+    rushes again
  */
 static VOID Em21_sce_circle(VOID);
 
 /*
-    scripted entrance: hidden until Room_flg bit 0x1E, then flies in
+    scripted entrance: a downward dive that pulls out upward, passing through
+    works, room objects and walls at first. The dive waits for ROOM_EVENT_30
+    before it speeds up and turns upward, but the crow already moves every frame
+    while it waits, by 100 forward and 193 down
  */
 static VOID Em21_sce_crash(VOID);
 
@@ -300,34 +322,40 @@ static VOID Em21_sce_crash(VOID);
 static VOID Em21_Dead(VOID);
 
 /*
-    corpse: recolours the shadow and grows it for 51 frames
+    corpse: turns the shadow into a pool of blood whose half sizes grow by 10 a
+    frame for 51 frames
  */
 static VOID Em21_dead_normal(VOID);
 
 /*
-    remains of a blown apart crow: shrinks the shadow to size 1 and blacks it
+    remains of a blown apart crow: hides the shadow, giving it half sizes of 1
+    and colour 0 (it is drawn subtractively)
  */
 static VOID Em21_dead_bomb(VOID);
 
 /*
-    the player's damage routine for the crow: runs the routine of Routine_1
+    the player's damage routine for the crow, which the stage enters in
+    G.pPldamage_Em: runs the routine of the player's Routine_1
  */
 static VOID Pldamege_Em21(VOID);
 
 /*
-    the player held by a crow: plays the sub motions, until Routine_2 is set to
-    3, then returns to normal control
+    the player held by a crow: plays the sub motions until Routine_2 is set to
+    3, then plays the release motion and returns to normal control
  */
 static VOID Em21_pldm00(VOID);
 
 /*
-    the player in the scripted attack: plays the sub motions with a sound, until
-    Routine_2 is set to 3, then goes to Routine_0 4, Routine_1 6
+    the player in the scripted attack: plays the sub motions with a sound at the
+    start and at each motion end, until Routine_2 is set to 3, then after the
+    last motion goes to his Routine_0 4, Routine_1 6. While this runs G.pEm is
+    the player
  */
 static VOID Em21_pldm01(VOID);
 
 /*
-    the player's death routine for the crow: runs the routine of Routine_1
+    the player's death routine for the crow, which the stage enters in
+    G.pPldie_Em: runs the routine of the player's Routine_1
  */
 static VOID Pldie_Em21(VOID);
 
@@ -348,37 +376,44 @@ static VOID Em21_motion_set(UCHAR no);
 
 /*
     returns the direction to move in y: 1 (down) more than 5400 above Base_y, -1
-    (up) less than 1800 above it, else by bit 7 of Rnd
+    (up) less than 1800 above it, else -1 or 1 as bit 7 of Rnd is set or clear
  */
 static SCHAR Em21_updown_dir(VOID);
 
 /*
-    within 2000 of the player picks a side and turns that way by 0x50 per frame
+    within 2000 of the player picks a side, kept until he is farther, and turns
+    that way by 0x50 per frame
  */
 static VOID Em21_near_turn(VOID);
 
 /*
-    lands when more than 1800 above Base_y over the starting floor, else climbs
-    while fewer than three attacks were made
+    lands (move 7) when more than 1800 above Base_y over the starting floor,
+    else climbs when Atk_cnt is below 3, else keeps the current move
  */
 static VOID Em21_land_ck(VOID);
 
 /*
-    with the crow 5200 or more above the player only sets Life to -1; otherwise
-    sets Life to 0 and sizes and shades the shadow by the height over the ground
+    sets Life and the shadow by height. With the crow 5200 or more above the
+    player it only sets Life to -1: Em_ck and Em_ck_next then no longer count it
+    as a living target. Otherwise it sets Life to 0 and makes the shadow smaller
+    and fainter as the crow rises above the ground. At either value a hit that
+    does damage makes Life negative and kills the crow
  */
 static VOID Em21_kage_set(VOID);
 
 /*
     reacts to the signals of Room_enemy_flg. The crow that raised a grab or
-    release clears the signals; others join the grab or flee. The crow that
-    raised a player death turns it into EM21_SIG_FEED; flying crows other than
-    one with Sc_id 0x80 go to feed
+    release clears the signals; for the others, flying ones without Type bit 7
+    join a grab, and flying ones flee on a release. The crow that raised a
+    player death turns it into EM21_SIG_FEED; flying crows other than one with
+    Type 0x80 go to feed
  */
 static VOID Em21_signal_ck(VOID);
 
 /*
-    adds blood to the player's clothes at the height of the crow
+    adds to the damage patches on the player's texture (Pl_move_vram_add). The
+    crow's height above him (Pl_dy below 1500, 3000 or 3600) picks the copies;
+    from 3600 up nothing is added
  */
 static VOID Em21_pl_blood_set(VOID);
 

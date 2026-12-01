@@ -11,7 +11,9 @@
 #ifndef EM_LIFE_H
 #define EM_LIFE_H
 
-// life an enemy starts with, by Id - 0x10 and a random number 0-15
+// starting life values: the row is Id - 0x10, the column a random number 0-15. A setup routine that uses the table
+// sets Life to Em_life_tbl[Id - 0x10][Rnd() & 0xF]. Not every setup routine uses it, so not every row is read.
+// Ids 0x1C-0x1F run Em10, whose set-up reads the table, and their rows are all 0
 static USHORT Em_life_tbl[40][16] =
 {
     { 61, 95, 79, 65, 98, 81, 67, 101, 85, 69, 87, 73, 89, 75, 93, 77 },                   //  0 // EM10

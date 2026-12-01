@@ -24,7 +24,9 @@
 #include "PL_WEP.H"
 #include "JOINT.H"
 
-// scripted routines, by Routine_1
+// scripted routines, by Routine_1. Plc_dest sends a work to the walking and turning routines
+// 4, 5, 7, 8 and 9 (PLC_*, SCENARIO.H). The walking routines 4 and 5 start the climbs 0x12 and
+// 0x16, and a climb that finds a drop starts 0x18 or 0x17
 static VOID (*Spl_sce[25])(VOID) =
 {
     Spl_sce00,        // 0 //
@@ -82,6 +84,8 @@ VOID Spl_sce00(VOID)
 {
     INT rev;                        // 1 to play backwards
 
+    // steps: 0 set up, 1 play, 2 stopped at the end. Spl_sce01 to 03 are the same with
+    // other motion data
     switch (G.pEm->Routine_2)
     {
     case 0:
@@ -288,7 +292,7 @@ VOID Spl_sce04(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
         // fall through
-    case 1:
+    case 1:    // turn on the spot until the destination is within 0x15E of the heading
         if (Goto00_xz_ck(G.pEm->Dest_x, G.pEm->Dest_z, 0x15E) == 0)
         {
             G.pEm->Routine_2 = 2;
@@ -300,7 +304,7 @@ VOID Spl_sce04(VOID)
         }
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
         break;
-    case 2:
+    case 2:    // walk
         if (*G.pEm->pNow_seq & 0x4000)
         {
             Snd_se_walk(0, 7 - ((*G.pEm->pNow_seq & 0x1000) >> 12) * 3);
@@ -308,6 +312,8 @@ VOID Spl_sce04(VOID)
         Goto00_xz(G.pEm->Dest_x, G.pEm->Dest_z, Subpl_walk2[G.pEm->Id - 0x40][1]);
         Add_speedXZ(0);
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
+        // OMA's work type is the room object's; the check looks ahead of this work for a step
+        // up or a drop
         if ((*(SCHAR*)&G.pEm->unk09F = Oma_Spl_updown_ck((OBJ_MODEL_WORK*)G.pEm)) != 0)
         {
             G.pEm->Routine_1 = 0x12;
@@ -360,7 +366,7 @@ VOID Spl_sce05(VOID)
         }
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
         break;
-    case 2:
+    case 2:    // run. This step uses footstep 0, as walking does, and step 1 footstep 1
         if (*G.pEm->pNow_seq & 0x4000)
         {
             Snd_se_walk(0, 7 - ((*G.pEm->pNow_seq & 0x1000) >> 12) * 3);
@@ -402,6 +408,8 @@ VOID Spl_sce06(VOID)
         G.pEm->Hokan_flg = 7;
         // fall through
     case 1:
+        // Joint_move returns 1 at the end of the motion, which goes to the next step; the
+        // routines below that add its result work the same way
         G.pEm->Routine_2 += Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
         break;
     case 2:
@@ -428,6 +436,8 @@ VOID Spl_sce07(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 7;
     }
+    // the negative turn rate turns the back to the destination; the work then moves
+    // backwards, half a turn from its heading
     Goto00_xz(G.pEm->Dest_x, G.pEm->Dest_z, -Subpl_back2[G.pEm->Id - 0x40][1]);
     Add_speedXZ(0x800);
     if (*G.pEm->pNow_seq & 0x4000)
@@ -680,6 +690,10 @@ VOID Spl_sce_climb(VOID)
             Snd_se_walk(0, 7 - ((*G.pEm->pNow_seq & 0x1000) >> 12) * 3);
         }
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
+        // square up. (UCHAR)(c >> 2) is a quarter of r = c & 0x3FF, the heading past a
+        // multiple of a quarter turn. It is added when r is 0x200 or more and subtracted
+        // below that; adding can carry past the next multiple, from where r shrinks again.
+        // Done when r is below 0x20
         c = G.pEm->Cdir_y;
         G.pEm->Cdir_y = (c & 0x200) ? c + (UCHAR)(c >> 2) : c - (UCHAR)(c >> 2);
         if (!(G.pEm->Cdir_y & 0x3E0))
@@ -711,6 +725,8 @@ VOID Spl_sce_climb(VOID)
         {
             G.pEm->Damage_flg |= DAMAGE_FLG_BUSY;
         }
+        // at frame 0x1D, move the work up to the next floor and forward, and set Old_x, Old_y
+        // and Old_z too, so that this does not count as movement
         if (G.pEm->Move_cnt == 0x1D)
         {
             G.pEm->Spd_x = 1148;
@@ -762,6 +778,7 @@ VOID Spl_sce_push(VOID)
             Snd_se_walk(0, 7 - ((*G.pEm->pNow_seq & 0x1000) >> 12) * 3);
         }
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
+        // square up, as in Spl_sce_climb
         c = G.pEm->Cdir_y;
         G.pEm->Cdir_y = (c & 0x200) ? c + (UCHAR)(c >> 2) : c - (UCHAR)(c >> 2);
         if (!(G.pEm->Cdir_y & 0x3E0))
@@ -777,6 +794,7 @@ VOID Spl_sce_push(VOID)
         // fall through
     case 3:
         G.pEm->Routine_2 += Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+        // go on squaring up during motion 0x11
         c = G.pEm->Cdir_y;
         if (c & 0x3E0)
         {
@@ -852,7 +870,7 @@ VOID Spl_sce_drop(VOID)
             G.pEm->Routine_2 = 2;
         }
         break;
-    case 2:
+    case 2:    // leave the ledge: 800 forward and 500 down, then find the ground below
         G.pEm->Damage_flg |= DAMAGE_FLG_BUSY;
         G.pEm->Routine_2 = 3;
         G.pEm->Move_no = 4;
@@ -868,7 +886,7 @@ VOID Spl_sce_drop(VOID)
         G.pEm->Old_z = G.pEm->Pos_z;
         G.pEm->Old_y = G.pEm->Pos_y;
         // fall through
-    case 3:
+    case 3:    // fall 90 in the first call and 50 more each next one
         G.pEm->Pos_y += 0x5A + G.pEm->Timer0++ * 50;
         Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
         if (G.pEm->Ground - 800 < G.pEm->Pos_y)
@@ -876,7 +894,7 @@ VOID Spl_sce_drop(VOID)
             G.pEm->Routine_2 = 4;
         }
         break;
-    case 4:
+    case 4:    // land
         G.pEm->Routine_2 = 5;
         G.pEm->Move_no = 5;
         G.pEm->Move_cnt = 0;

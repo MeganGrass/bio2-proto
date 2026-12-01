@@ -21,7 +21,7 @@
 #include "DEF\FLAG.H"
 
 static VECTOR Em26_esp_ofs = { 0, 0, 0, 0 };              // offset given to Esp_call
-static AT_SIZE Em26_at = { 0, 0, 0, 600, 720, 600 };      // hit size of the character
+static AT_SIZE Em26_at = { 0, 0, 0, 600, 720, 600 };      // hit size: radius 600, half height 720
 static AT_SIZE* Em26_at_size = &Em26_at;                  // the hit size given to pAt_size
 
 // routines by Routine_0
@@ -44,7 +44,7 @@ static CODE_PTR Em26_mv_tbl[5] =
     &Em26_mv03     // 4 //
 };
 
-// Em26_Damage: damage routines by Routine_1
+// Em26_Damage: damage routines by Routine_1 (the weapon of the hit; Blast_ck stores Blast_rtn)
 static CODE_PTR Em26_dm_tbl[42] =
 {
     &Em26_dm01,    // 0 //
@@ -93,7 +93,7 @@ static CODE_PTR Em26_dm_tbl[42] =
 
 static VOID Em26(VOID)
 {
-    if (!(G.Stop_flg & STOP_ENEMY_MOVE) || (G.pEm->Sc_id & 0x20))
+    if (!(G.Stop_flg & STOP_ENEMY_MOVE) || (G.pEm->Type & 0x20))
     {
         Em26_routine_0[G.pEm->Routine_0]();
         Oba_set_ofs(G.pEm);
@@ -101,10 +101,12 @@ static VOID Em26(VOID)
         {
             G.pEm->Be_flg &= ~2;
             G.pEm->Be_flg &= ~0x40;
+            // the test pushes the character, not the player, out of an overlap; x and z are restored below
             if (Oba_ck_hit((ENEMY_WORK*)&G.Player, G.pEm))
             {
                 if (!G.Player.Damage_flg)
                 {
+                    // damage routine 2 or 3: knocked back, or forward when he faces the way the character does
                     G.Player.Routine_0 = 2;
                     G.Player.Routine_1 = Cdir_ck((ENEMY_WORK*)&G.Player) + 2;
                     *(USHORT*)&G.Player.Routine_2 = 0;
@@ -122,7 +124,7 @@ static VOID Em26(VOID)
         }
         G.pEm->Pos_x = EM26_FREE(G.pEm)->Base_x;
         G.pEm->Pos_z = EM26_FREE(G.pEm)->Base_z;
-        if (G.pEm->Sc_id & 0x80)
+        if (G.pEm->Type & 0x80)
         {
             G.pEm->Pos_y = EM26_FREE(G.pEm)->Base_y - (EM26_FREE(G.pEm)->Level - 1) * 40;
         }
@@ -148,6 +150,7 @@ static VOID Em26_Init(VOID)
     G.pEm->Move_cnt = 0;
     G.pEm->Hokan_flg = 0;
     Joint_move(G.pEm->pKan_t_ptr, G.pEm->pSeq_t_ptr, 0, 0x200);
+    // shadow of half size 600 in x and z, grey 0xA0
     Kage_work_set(0, 0, 600, 600, &G.pEm->Kage, 0xA0A0A0);
     for (i = 0; i < 8; i++)
     {
@@ -158,13 +161,16 @@ static VOID Em26_Init(VOID)
     EM26_FREE(G.pEm)->Base_x = G.pEm->Pos_x;
     EM26_FREE(G.pEm)->Base_z = G.pEm->Pos_z;
     EM26_FREE(G.pEm)->Base_y = G.pEm->Pos_y;
+    // Be_flg bits 29-31 are the weapon aims (down, level, up) that can hit the work: only level here.
+    // With bit 3 set Sca_ck_hit would not collide it with the room
     G.pEm->Be_flg &= 0x1FFFFFFF;
     G.pEm->Be_flg |= 0x40000000;
     G.pEm->Be_flg |= 8;
-    *(ULONG*)&G.pEm->Routine_0 = 1;
-    G.pEm->Routine_1 = G.pEm->Sc_id & 0x7F;
-    if (!(G.pEm->Sc_id & 0x80))
+    *(ULONG*)&G.pEm->Routine_0 = 1;     // Routine_0 1, Routine_1 to Routine_3 0
+    G.pEm->Routine_1 = G.pEm->Type & 0x7F;
+    if (!(G.pEm->Type & 0x80))
     {
+        // effect 9, type 3, magnification 0x1800 (Esp_call packs them as id, type, magnification)
         Esp_call(0x9031800, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr->Workm, &Em26_esp_ofs);
     }
 }
@@ -197,12 +203,13 @@ static VOID Em26_mv00(VOID)
                 }
                 else
                 {
-                    G.pEm->Routine_2 = 3;
+                    G.pEm->Routine_2 = 3;   // no case: idle
                 }
             }
         }
         break;
     case 2:
+        // a frame after the grow step, end it: the effect goes to routine 0x12
         Em26_esp_resume();
         G.pEm->Routine_2 = 1;
         break;
@@ -246,8 +253,8 @@ static VOID Em26_Damage(VOID)
 
 static VOID Em26_dm00(VOID)
 {
-    *(ULONG*)&G.pEm->Routine_0 = 0x10001;
-    G.pEm->Routine_1 = G.pEm->Sc_id & 0x7F;
+    *(ULONG*)&G.pEm->Routine_0 = 0x10001;   // Routine_0 1, Routine_2 1, Routine_1 and Routine_3 0
+    G.pEm->Routine_1 = G.pEm->Type & 0x7F;
     G.pEm->Damage_flg = 0;
 }
 
@@ -256,6 +263,7 @@ static VOID Em26_dm01(VOID)
     switch (G.pEm->Routine_3)
     {
     case 0:
+        // with both bits set, Weapon_at_ck and Blast_ck pass over the character
         G.pEm->Damage_flg = DAMAGE_FLG_BUSY | DAMAGE_FLG_REHIT;
         if (EM26_FREE(G.pEm)->Level >= 8)
         {
@@ -263,9 +271,9 @@ static VOID Em26_dm01(VOID)
         }
         if (EM26_FREE(G.pEm)->Level < 8)
         {
-            if ((G.pEm->Sc_id & 0x7F) < 3)
+            if ((G.pEm->Type & 0x7F) < 3)
             {
-                Flg_on(G.SaveData.Room_flg, (G.pEm->Sc_id & 0x7F) + 0x1D);
+                Flg_on(G.SaveData.Room_flg, (G.pEm->Type & 0x7F) + ROOM_EVENT_29);
             }
         }
         if (EM26_FREE(G.pEm)->Level >= 2)
@@ -279,8 +287,9 @@ static VOID Em26_dm01(VOID)
         G.pEm->Routine_3++;
         break;
     case 2:
+        // back to step 1 of the move routine
         *(ULONG*)&G.pEm->Routine_0 = 0x10001;
-        G.pEm->Routine_1 = G.pEm->Sc_id & 0x7F;
+        G.pEm->Routine_1 = G.pEm->Type & 0x7F;
         G.pEm->Damage_flg = 0;
         break;
     }
@@ -288,7 +297,7 @@ static VOID Em26_dm01(VOID)
 
 static VOID Em26_esp_shrink(VOID)
 {
-    switch (G.pEm->Sc_id & 0x7F)
+    switch (G.pEm->Type & 0x7F)
     {
     case 0:
     case 3:
@@ -304,7 +313,7 @@ static VOID Em26_esp_shrink(VOID)
 
 static VOID Em26_esp_grow(VOID)
 {
-    switch (G.pEm->Sc_id & 0x7F)
+    switch (G.pEm->Type & 0x7F)
     {
     case 0:
     case 3:
@@ -320,7 +329,7 @@ static VOID Em26_esp_grow(VOID)
 
 static VOID Em26_esp_resume(VOID)
 {
-    switch (G.pEm->Sc_id & 0x7F)
+    switch (G.pEm->Type & 0x7F)
     {
     case 0:
     case 3:
@@ -337,10 +346,11 @@ static VOID Em26_esp_resume(VOID)
 
 static VOID Em26_esp_set(VOID)
 {
-    switch (G.pEm->Sc_id & 0x7F)
+    switch (G.pEm->Type & 0x7F)
     {
     case 0:
     case 3:
+        // id in bits 24-31, type 3 in bits 16-23, the level as the high byte of the magnification
         Esp_call((EM26_FREE(G.pEm)->Level << 8) | 0x8030000, G.pEm->Cdir_y,
                  &G.pEm->pSin_parts_ptr->Workm, &Em26_esp_ofs);
         break;

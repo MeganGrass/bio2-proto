@@ -12,8 +12,13 @@
 # Desld is a streamed LZ-style decompressor. Desld_init starts a stream. Desld_proc decodes the
 # 0x400-byte window at the start of the scratchpad and returns 0 when it needs the next window, or
 # 0xFFFF at the end marker. memcpy16 is also here
+#
+# the output goes straight to RAM and doubles as the dictionary: a back-reference copies bytes
+# already written, up to 2048 back. a window can end in the middle of a token or of a literal run,
+# so Desld_proc stores which step comes next and resumes there on the next call
 
-# Desld state block, at a fixed RAM address. its words, in order:
+# Desld state block, at a fixed RAM address (the 64 bytes just below BG_TIM_BUF, the output
+# buffer MAIN.C uses). its words, in order:
 #   dst         output cursor
 #   (1 word)    not used here
 #   src         input cursor (also holds the match source across a refill, state 12)
@@ -55,15 +60,20 @@ Desld_init:
 # next one and 0xFFFF at the end marker. includes the resume table and the token decoder
 #
 # registers: t0 DESLD_ST, t1 input cursor, t2 input end, t3 output cursor, s3 Desld_copy,
-# s4 control byte or count, s5 match source, s1 0xFFFFFF00, s2 copy block size (32)
+# s4 control byte or count, s5 copy source, s1 0xFFFFFF00, s2 copy block size (32), s6 the
+# return address. t4 - t7 and s0 are scratch. the jal calls inside change ra, so the exits first
+# call Desld_restore, which puts the return address in t7, and then "jr t7"
 #
-# tokens (control byte c):
-#   bit 4 clear   back-reference. off = ((c & 0xE0) << 3) | next byte, source =
-#                 dst + off - 2048, length = (c & 0xF) + 3; when the low nibble is 15
-#                 one more byte, after the offset byte, is added to it.
-#   bit 4 set     literal run of 16 - (c & 0xF) bytes; when that is 16 the next byte
-#                 is added to it.
-#   c == 0xFF     end of stream.
+# tokens (control byte c, followed by its other bytes):
+#   bit 4 clear   back-reference. off = ((c & 0xE0) << 3) | next byte (0 - 2047), source =
+#                 dst + off - 2048, so 2048 - off bytes back (1 - 2048). length =
+#                 (c & 0xF) + 3 (3 - 17); when the low nibble is 15 one more byte, after the
+#                 offset byte, is added to it (18 - 273). a length above the distance
+#                 repeats the last bytes
+#   bit 4 set     literal run: that many input bytes follow, copied as they are. the length is
+#                 16 - (c & 0xF) (1 - 15); when that is 16 (low nibble 0) the next byte is
+#                 added to it (16 - 271). bits 5 - 7 are not used
+#   c == 0xFF     end of stream (in place of the 1-byte run that c would otherwise be)
     .globl  Desld_proc
 Desld_proc:
     li      $8,DESLD_ST
@@ -108,6 +118,7 @@ Desld_token:
     nop
     bne     $9,$10,Desld_offset
     nop
+    # the window ends between the control byte and the offset byte
     sw      $20,0x14($8)            # pending = control byte
     jal     Desld_restore_s1
     addiu   $13,$0,0x4
@@ -121,12 +132,14 @@ Desld_not_match:
     nop
     # end of stream: return 0xFFFF
     ori     $1,$0,0xffff
-    add     $2,$0,$1
+    add     $2,$0,$1                # v0 = 0xFFFF
     jal     Desld_restore
-    lw      $17,0x24($8)
+    lw      $17,0x24($8)            # s1 too, restored on the way into the call
+    # a second "add $2,$0,0xffff" is written out as its two instructions: only the ori, which
+    # follows the jr, runs, and v0 already holds the value
     jr      $15
-    ori     $1,$0,0xffff            # first word of "add $2,$0,0xffff"
-    add     $2,$0,$1                # second word, never reached
+    ori     $1,$0,0xffff
+    add     $2,$0,$1                # never reached
 
 Desld_st_match_len:
     lui     $9,SCRATCH_HI
@@ -151,7 +164,7 @@ Desld_offset:
     andi    $20,$20,0xf
     sltiu   $15,$20,0xf             # 0 when an extra length byte follows
     bne     $0,$15,Desld_match_copy
-    addiu   $9,$9,0x1
+    addiu   $9,$9,0x1               # past the offset byte, on both paths
     bne     $9,$10,Desld_match_extra
     nop
     sw      $21,0x8($8)             # keep the match source in src
@@ -207,7 +220,7 @@ Desld_literal:
     nop
     jal     Desld_restore_s1
     sw      $11,0x0($8)
-    addiu   $11,$0,0x10
+    addiu   $11,$0,0x10             # dst is saved: t3 is free to hold the state
     sw      $11,0x10($8)            # state = long length
     jr      $15
     addiu   $2,$0,0x0
@@ -218,9 +231,9 @@ Desld_lit_extra:
 Desld_lit_run:
     addu    $12,$20,$9              # input position after the run
     subu    $13,$12,$10
-    blez    $13,Desld_lit_copy
+    blez    $13,Desld_lit_copy      # the whole run is in this window
     subu    $12,$12,$10             # bytes that are in the next window
-    sw      $12,0x14($8)
+    sw      $12,0x14($8)            # pending = bytes left
     subu    $20,$10,$9              # bytes that are in this one
     beq     $10,$9,Desld_lit_split
     add     $21,$9,$0
@@ -270,10 +283,11 @@ Desld_restore:
     jr      $31
     lw      $23,0x3c($8)
 
-# copies s4 (at least 1) bytes from s5 to t3 and advances both. each pass copies
+# copies s4 bytes from s5 to t3 and advances both; s4 itself is kept. each pass copies
 # t4 = min(s0, 32) bytes by jumping into Desld_copy past the first t6 = 32 - t4 byte
-# copies (12 code bytes each), with s5 and t3 moved back by t6. the copy is forward, byte
-# by byte, so a source that overlaps the destination repeats it
+# copies (12 code bytes each), with s5 and t3 moved back by t6 so that the offsets in the
+# remaining ones reach the right bytes: an unrolled loop entered part way (as in Duff's device).
+# the copy is forward, byte by byte, so a source that overlaps the destination repeats it
     .globl  Desld_copy_run
 Desld_copy_run:
     addu    $16,$20,$0
@@ -392,6 +406,7 @@ Desld_copy:
     lbu     $13,0x1f($21)
     nop
     sb      $13,0x1f($11)
+    # s5 and t3 were t6 short during the copies: both end t4 past where the pass began
     addu    $21,$21,$14
     addu    $21,$21,$12
     addu    $11,$11,$12

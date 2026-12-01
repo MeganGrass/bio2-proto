@@ -13,11 +13,12 @@
 
 #include "DEF\TYPES.H"
 
-// work of one background priority sprite
+// work of one background priority sprite: a piece cut for the camera view and drawn at a fixed
+// place in the ordering table of the 3D scene, so that it can cover what lies behind it
 struct tagPSP
 {
     UCHAR be_flg;   // bit 0: shown
-    UCHAR id;       // group number, compared by Psp_ctr
+    UCHAR id;       // group number, from 1, compared by Psp_ctr
     SHORT otz;      // ordering table entry in Ot1
 };
 

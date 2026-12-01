@@ -18,24 +18,24 @@
 // frame state, part of the movie work block
 struct tagMOVIE_FRAME
 {
-    ULONG Frame;                // frame number being shown
-    ULONG Prev;                 // frame number before it; a lower Frame ends the movie
+    ULONG No;                   // frame number being shown
+    ULONG Old_no;               // frame number before it; a lower No ends the movie
     ULONG Width;                // width of the frame
-    ULONG Height;               // height of the frame
+    ULONG Pic_h;                // height of the frame
 };
 
 // start of the movie work block; the structures that pVm_frm, pVm_disp, pMovie_bgdat,
 // pMovie_disp_wk, pMovie_Loc and pAtv point to follow it
 struct tagMOVIE_WORK
 {
-    ULONG* pVlc[2];             // VLC decode buffers
-    ULONG* pImage;              // MDEC output strip
+    ULONG* Rl_buff[2];          // buffers for DecDCTvlc's output, the MDEC's input
+    ULONG* pImage_buff;         // MDEC output strip
     ULONG End_frame;            // frame number the movie ends at
-    ULONG Buf_id;               // pVlc[] buffer in use
+    ULONG Cbuf_id;              // Rl_buff[] entry holding the newest decoded frame
     // header of the frame read last. frameCount is used as the frame number; width and height
     // are rounded to the nearest multiple of 16 after it is read
     StHEADER Head;
-    ULONG Volume;               // CD volume of the movie
+    ULONG Movie_volume;         // CD volume of the movie
     ULONG Stereo_flg;           // nonzero: each CD channel to its own side; 0: both mixed into both sides
     ULONG Disp_reset_flg;       // nonzero: Close_movie clears VRAM and sets a 320 wide, 16-bit display
     LONG Start_sector;          // movie's first sector; Movie_restart stores the restart position
@@ -54,11 +54,11 @@ struct tagMOVIE_ENV
 // per movie (Movie_tbl)
 struct tagMOVIE_TBL
 {
-    ULONG File_no;              // CD file number
-    USHORT Frames;              // frame number the movie ends at
+    ULONG Filecode;             // CD file number
+    USHORT N_frame;             // frame number the movie ends at
     USHORT Bg_no;               // overlay picture set, 0xFF = none
     USHORT unk08;               // unknown
-    USHORT Width;               // display width
+    USHORT Disp_w;              // display width
 };
 
 // overlay picture record
@@ -100,10 +100,10 @@ struct tagMOVIE_BG_TBL
 struct tagMOVIE_STRIP
 {
     RECT Rect;                  // VRAM destination of the strip
-    LONG Size;                  // DecDCTout size
+    LONG Size;                  // DecDCTout size of a strip, in 32-bit words
     ULONG Count;                // strips of the frame decoded so far
     ULONG Loop;                 // strips per frame
-    ULONG Busy;                 // nonzero: more strips of the frame are to come
+    ULONG Busy;                 // nonzero: more strips of the frame are to come; not read
 };
 
 // globals
@@ -120,23 +120,29 @@ extern ULONG Mov_wait;                   // VSyncs waited for the first frame
 extern MOVIE_WORK* pVm_work;             // the movie work block
 extern VOID* pMovie_result;              // set to Cd_res_dat: receives the CdlGetlocP result
 extern CdlATV* pAtv;                     // CD audio mix levels; the stream buffers are placed after it
-extern ULONG Movie_str_file_size_out[1]; // receives the file size from Cd_file_sector
+extern ULONG Movie_str_file_size_out[1]; // receives the file size from Cd_file_sector; not read
 extern MOVIE_ENV* pMovie_disp_wk;        // display state
 extern CdlLOC* pMovie_Loc;               // disc position to restart reading from
+extern UCHAR Mov_unk_yz9[4];             // unknown; no code names it
+extern UCHAR Movie_unk_p9[4];            // unknown; no code names it
+extern UCHAR Movie_unk_z9[4];            // unknown; no code names it
+extern UCHAR Mov_unk_w9[0x2630];         // unknown; no code names it
 
 // prototypes
 
 /*
-    keeps the pointers to the work block and to the parts behind it, and sets
-    G.Movie_id, G.Movie_Isrgb24 (1: 24-bit display) and the block's
-    Disp_reset_flg
+    prepares for Movie, which needs this first: keeps the pointers to the work
+    block and to the parts behind it, and sets G.Movie_id, G.Movie_Isrgb24
+    (1: 24-bit display) and the block's Disp_reset_flg. The stream buffers
+    follow the parts in the same area
  */
 VOID Init_movie_work(UCHAR Id, USHORT Isrgb24, MOVIE_WORK* pWork, ULONG Disp_reset_flg);
 
 /*
-    plays movie G.Movie_id: makes up to four attempts to open the stream, then
-    runs the frame loop until the movie ends. Once Start has
-    been pressed the loop stops at the next frame with G.Cbuf_id 0
+    plays movie G.Movie_id and returns when it is over, without giving up the
+    processor to the task system: makes up to four attempts to open the stream,
+    then runs the frame loop until the movie ends. Once Start has been pressed
+    the loop stops at the next frame with G.Cbuf_id 0
     returns 0 if the stream could not be opened, 1 otherwise
  */
 ULONG Movie(VOID);
@@ -162,13 +168,14 @@ VOID Movie_bg_move(ULONG Frame);
 VOID Movie_bg_draw(LONG X, LONG Y);
 
 /*
-    calls Movie_clear_vram, sets the display width and colour depth and flips
-    the buffer
+    clears the movie's VRAM area (Movie_clear_vram), sets the display width and
+    colour depth and flips the buffer
  */
 VOID Movie_disp_init(USHORT Width, USHORT Rgb24);
 
 /*
-    swaps the draw and display buffers at a VSync
+    flips G.Cbuf_id and, after a VSync, swaps the draw and display buffers (at
+    VRAM lines 0 and 240); the new draw buffer is cleared
  */
 VOID Movie_swap_cbuff(VOID);
 
@@ -183,9 +190,11 @@ ULONG Open_movie(ULONG Id, VOID (*Callback)());
 
 /*
     takes the next stream frame: starts the MDEC on the data decoded before,
-    with output to VRAM from x X, centred in y, and decodes the new frame's
-    variable-length data
-    returns 1 at the end of the movie or when no frame arrives in time
+    with output to VRAM from x X, centred in y in the buffer G.Cbuf_id gives,
+    and decodes the new frame's variable-length data
+    returns 1 at the end of the movie (the frame number shown has reached
+    End_frame or is lower than the one before) or when no frame arrives within
+    180 VSyncs
  */
 ULONG Play_movie(USHORT X);
 
@@ -201,7 +210,7 @@ VOID Close_movie(VOID);
 /*
     fades the volume out, sets the XA filter, seeks to the position at
     pMovie_Loc and starts reading, then fades the volume in; returns 0. That
-    position becomes pVm_work->Start_sector
+    position becomes pVm_work->Start_sector. Nothing calls it
  */
 ULONG Movie_restart(VOID);
 
@@ -213,7 +222,8 @@ ULONG Movie_restart(VOID);
 VOID Mdec_callback(VOID);
 
 /*
-    restarts the stream at Frame, taken as 10 sectors per frame
+    restarts the stream at Frame, taken as 10 sectors per frame, counted from
+    pVm_work->Start_sector. Nothing calls it
  */
 VOID Movie_seek_frame(LONG Frame);
 
@@ -235,8 +245,8 @@ VOID Movie_xa_stop(VOID);
 VOID Set_movie_volume(ULONG Volume);
 
 /*
-    sets the CD audio mix: with pVm_work->Stereo_flg set, each channel to its own
-    side at Volume; otherwise all four paths at Volume / 2
+    sets the CD audio mix: stereo at Volume with pVm_work->Stereo_flg set,
+    otherwise mono, with all four mixer volumes at Volume / 2
  */
 VOID Set_movie_volume2(ULONG Volume);
 
@@ -251,8 +261,8 @@ VOID Set_movie_stereo(ULONG Stereo_flg);
 VOID Movie_clear_vram(VOID);
 
 /*
-    sets CD mode 0x90, then seeks to file 0 and pauses; returns the first
-    result byte of the mode command
+    sets CD mode 0x90, then seeks to file 0 and pauses (Movie_cd_park); returns
+    the first result byte of the mode command
  */
 ULONG Movie_cd_reset_data(VOID);
 
@@ -262,8 +272,8 @@ ULONG Movie_cd_reset_data(VOID);
 ULONG Movie_cd_reset_str(VOID);
 
 /*
-    seeks to the sector Cd_file_sector returns for file 0, then pauses; leaves
-    that position in Loc
+    seeks to the start of file 0 (STAGE1.BIN), then pauses, trying until both
+    commands succeed; leaves that position in Loc
  */
 VOID Movie_cd_park(VOID);
 

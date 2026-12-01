@@ -8,12 +8,13 @@
  *  D:\Bio2\prog\SND.C
  */
 
-#define SND_C       // selects Snd_se_walk with its parameters, and the floor value function without them
+#define SND_C       // selects the declaration of Snd_se_walk that has parameter types
 #include "DEF\TYPES.H"
 #include <LIBGPU.H>
 #include <LIBCD.H>
 #include <LIBSND.H>
 #include <LIBSPU.H>
+#include <ABS.H>
 #include "MAIN.H"
 #include "JOINT.H"
 #include "MD_SUB.H"
@@ -29,10 +30,15 @@
 #include "DEF\SCENARIO.H"
 #include "DEF\FILECODE.H"
 
+// Voices 0-15 are the ones the BGM fade ramps down; sound effect channels 0-7 are voices 16-23.
+// Sound banks, the index of Vab_id and Vab_hdr (also the VAB id asked of libsnd): 0 door, 1 arms,
+// 2 room, 3 enemy, 4 core, 5 main BGM, 6 sub BGM. Each is opened at a fixed place in SPU memory,
+// except the sub BGM bank, which follows the main one
+
 // globals without an initialiser
-SCHAR Vab_id[7];                    // open VAB ids, -1 = closed
+SCHAR Vab_id[7];                    // open VAB id of each bank, -1 = closed
 SND_VOL Cd_vol;                     // CD volume
-UCHAR Se_pri[8];                    // priority per sound effect channel
+UCHAR Se_pri[8];                    // priority (0-7) per sound effect channel
 SE_REQ Entory[8];                   // one request per sound effect channel, voices 16-23
 UCHAR* Seq_Data_Ptr;                // stored by the BGM loaders, not read
 ULONG* Vab_hdr[7];                  // VAB header of each bank
@@ -50,6 +56,7 @@ UCHAR Fade_time;                    // frames left in the BGM fade
 BGM_CTR* pBgm;                      // Bgm_room_tbl entry of the current room
 CHAR Seq_table[SS_SEQ_TABSIZ * 3];  // libsnd sequence attribute table: 3 sequences, 1 track each
 ULONG MainVbSize;                   // SPU bytes taken by the main BGM bank
+UCHAR Snd_unk_b[8];                 // unknown; no code names it
 
 // unused
 UCHAR Snd_unused_data[0x54] =
@@ -140,7 +147,8 @@ UCHAR Snd_unused_data[0x54] =
     0x00     // 83 //
 };
 
-// volume of the quieter side in Snd_se_3D, by off-axis angle / 8
+// volume of the quieter side in Snd_se_3D, by the angle off the camera's front-back axis / 8
+// (4096 = one turn; the last entry is for a source nearly straight to the side)
 UCHAR LRVT[128] =
 {
     0x7F,    // 0 //
@@ -273,7 +281,7 @@ UCHAR LRVT[128] =
     0x3C     // 127 //
 };
 
-// volume taken off by distance
+// volume taken off both sides by Snd_se_3D, by distance / 250
 UCHAR PANVT[128] =
 {
     0x00,    // 0 //
@@ -406,7 +414,7 @@ UCHAR PANVT[128] =
     0x53     // 127 //
 };
 
-// BGM pair of every room: nroom[stage] + room
+// BGM pair {Main, Sub} of every room, at nroom[stage] + room (see BGM_CTR)
 BGM_CTR Bgm_room_tbl[106] =
 {
     { 0xFF, 0xFF },    // 0 //
@@ -545,7 +553,7 @@ USHORT Door_edh[10] =
     0     // 9 //
 };
 
-// sample data of the door banks
+// sample data of the door banks (all 0)
 USHORT Door_vbd[10] =
 {
     0,    // 0 //
@@ -560,7 +568,7 @@ USHORT Door_vbd[10] =
     0     // 9 //
 };
 
-// file numbers of the arms banks
+// file numbers of the arms banks, by arms type
 USHORT Arms_edh[22] =
 {
     ARMS00_EDH, // 0 //
@@ -587,7 +595,7 @@ USHORT Arms_edh[22] =
     0           // 21 //
 };
 
-// sample data of the arms banks
+// sample data of the arms banks. Entry 0 is ARMS01_VB, although Arms_edh[0] is ARMS00_EDH
 USHORT Arms_vbd[22] =
 {
     ARMS01_VB, // 0 //
@@ -614,7 +622,7 @@ USHORT Arms_vbd[22] =
     0          // 21 //
 };
 
-// file numbers of the core banks
+// file numbers of the core banks, by core type
 USHORT Core_edh[2] =
 {
     CORE00_EDH, // 0 //
@@ -628,7 +636,8 @@ USHORT Core_vbd[2] =
     CORE01_VB  // 1 //
 };
 
-// file numbers of the main BGM banks, by pBgm->Main & 0x3F
+// file numbers of the main BGM banks, by pBgm->Main & 0x3F. An index with no MAINxx file of its own
+// has MAIN00_BGM
 USHORT Main_bgm[64] =
 {
     MAIN00_BGM, // 0 //
@@ -697,7 +706,8 @@ USHORT Main_bgm[64] =
     MAIN3F_BGM  // 63 //
 };
 
-// file numbers of the sub BGM banks, by pBgm->Sub & 0x3F
+// file numbers of the sub BGM banks, by pBgm->Sub & 0x3F. An index with no SUB_xx file of its own
+// has SUB_00_BGM
 USHORT Sub_bgm[64] =
 {
     SUB_00_BGM, // 0 //
@@ -771,8 +781,8 @@ VOID Snd_sys_init(VOID)
     Snd_sys_init_sub();
     SsInit();
     SsSetTableSize(Seq_table, 3, 1);
-    SsSetTickMode(1);
-    SsUtSetReverbType(3);
+    SsSetTickMode(1);           // sequencer tick: SS_TICK60
+    SsUtSetReverbType(3);       // SS_REV_TYPE_STUDIO_B; the same type's work area is cleared below
     while (SpuClearReverbWorkArea(3) == -1)
     {
     }
@@ -890,6 +900,8 @@ VOID Snd_sys_door_set(UCHAR door_type_no)
         Vab_id[0] = -1;
     }
     edt = Door_edt_buf;
+    // an .EDH file starts with the effect table and holds the VAB header; the word 8 bytes before its
+    // end is the header's offset
     do
     {
         size = Cd_read(Door_edh[door_type_no], (ULONG*)edt, 1, "DOOR EDH");
@@ -900,7 +912,7 @@ VOID Snd_sys_door_set(UCHAR door_type_no)
     {
         Cd_read(Door_vbd[door_type_no], (ULONG*)RDTFile, 1, "DOOR VBD");
     } while (SsVabTransBody((UCHAR*)RDTFile, Vab_id[0]) == -1);
-    SsVabTransCompleted(1);
+    SsVabTransCompleted(1);     // wait until the transfer is done
 }
 
 VOID Snd_sys_arms_set(UCHAR arms_type_no, UCHAR* buf)
@@ -1025,6 +1037,8 @@ VOID Snd_bgm_set(VOID)
     pBgm += G.SaveData.Room_no;
     bgm_main = pBgm->Main;
     bgm_sub = pBgm->Sub;
+    // only the track numbers (bits 0-5) are compared; "none" (0xFF) therefore counts as track 0x3F.
+    // A new main track also reloads the sub bank, which is placed after the main one in SPU memory
     if ((bgm_main & 0x3F) != (Bgm.Main & 0x3F))
     {
         if (Fade_rtn != 0)
@@ -1040,7 +1054,7 @@ VOID Snd_bgm_set(VOID)
         }
         else
         {
-            Seq_ctrl[0].Ctrl = bgm_main >> 6;
+            Seq_ctrl[0].Ctrl = bgm_main >> 6;   // the control bits of the table byte
         }
         if ((SCHAR)Snd_bgm_sub() != 0)
         {
@@ -1146,6 +1160,9 @@ INT Snd_bgm_main(VOID)
 retry:
     buf = Bgm_main_vh_buf;
     work = G.pFree_work;
+    // a main .BGM file: the sequence at its start, then the VAB header, then the VB data. Of the offset
+    // words at its end, the word 8 bytes before the end gives the VAB header and the one before that
+    // the VB data. All before the VB data is copied to the VH buffer
     size = Cd_read(Main_bgm[pBgm->Main & 0x3F], (ULONG*)work, 1, "MAIN BGM");
     foot = (LONG*)(work + (size - 8));
     pVh = (UCHAR*)(*foot + (ULONG)buf);
@@ -1155,6 +1172,8 @@ retry:
     pVb += *foot;
     Seq_Data_Ptr = buf;
     Seq_Data_Ptr += *foot;
+    // the bytes from the VB data to the VB offset word, rounded up to the next multiple of 16 (a
+    // multiple of 16 gains 16)
     MainVbSize = ((ULONG)foot - (ULONG)pVb + 0x10) & ~0xF;
     Memcpy(Bgm_main_vh_buf, G.pFree_work, *foot);
     Vab_id[5] = SsVabOpenHeadSticky(pVh, 5, 0x42FC0);
@@ -1172,7 +1191,7 @@ retry:
     } while (SsVabTransCompleted(0) == 0);
     Seq_ctrl[0].Seq_no = seq = SsSeqOpen((ULONG*)buf, Vab_id[5]);
     SsSeqSetVol(seq, Seq_ctrl[0].Vol.left, Seq_ctrl[0].Vol.left);
-    SsSeqPlay(seq, 0, 1);
+    SsSeqPlay(seq, 0, 1);       // mode 0 (SSPLAY_PAUSE): starts paused
     return 0;
 }
 
@@ -1209,6 +1228,8 @@ INT Snd_bgm_sub(VOID)
     }
 retry:
     work = G.pFree_work;
+    // a sub .BGM file: as a main one, with a second sequence. Reading the offset words backwards from 8
+    // bytes before the end: the second sequence, the VAB header, the VB data
     size = Cd_read(Sub_bgm[pBgm->Sub & 0x3F], (ULONG*)work, 1, "SUB BGM");
     foot = (LONG*)(work + size);
     foot -= 2;
@@ -1221,7 +1242,7 @@ retry:
     pVb = G.pFree_work;
     pVb += *foot;
     Memcpy(Bgm_sub_vh_buf, G.pFree_work, *foot);
-    spu = 0x42FC0;
+    spu = 0x42FC0;              // the main bank's place in SPU memory
     spu = MainVbSize + spu;
     Vab_id[6] = SsVabOpenHeadSticky(pVh, 6, spu);
     if (Vab_id[6] == -1)
@@ -1268,11 +1289,13 @@ VOID Snd_bgm_fade(VOID)
     USHORT i;                       // voice or sequence number
     SHORT vol[4];                   // left and right voice volume
 
+    // each ramp frame takes 1 / Fade_time off every volume and then counts Fade_time down, so the
+    // volumes fall in near-equal steps: from v with T frames, to about v * (T - k) / T after k frames
     switch (Fade_rtn)
     {
     case 0:
         break;
-    case 1:
+    case 1:     // first ramp frame
         i = 16;
         do
         {
@@ -1293,7 +1316,7 @@ VOID Snd_bgm_fade(VOID)
         Fade_rtn = 2;
         Fade_time--;
         break;
-    case 2:
+    case 2:     // further ramp frames, until one frame is left
         i = 16;
         do
         {
@@ -1317,7 +1340,7 @@ VOID Snd_bgm_fade(VOID)
             Fade_rtn = 3;
         }
         break;
-    case 3:
+    case 3:     // stop the sequences
         Fade_time = 0;
         Fade_rtn = 0;
         for (i = 0; i < 3; i++)
@@ -1342,6 +1365,7 @@ INT Snd_bgm_ctr(ULONG code)
     VabHdr* pVh;                    // VAB header of the main or sub bank
     ProgAtr* pProg;                 // its program attributes
 
+    // the fields of the code are described in SND.H
     ch = code >> 28;
     idx = code >> 16;
     vol = code >> 8;
@@ -1373,6 +1397,8 @@ INT Snd_bgm_ctr(ULONG code)
         Snd_bgm_fade_ON(60);
         break;
     }
+    // volume and pan are written into the bank's VAB header in RAM: the master values, or those of one
+    // program in the program attributes that follow the header
     if (vol != 0)
     {
         if (ch != 0)
@@ -1420,6 +1446,7 @@ INT Snd_bgm_tbl_set(ULONG code)
     BGM_CTR* pTbl;                  // the stage's part of Bgm_room_tbl
 
     pTbl = &Bgm_room_tbl[nroom[code >> 24]];
+    // (code >> 15) & 0x1FE is the room number times 2, the entry's byte offset
     *(USHORT*)((UCHAR*)pTbl + ((code >> 15) & 0x1FE)) = code;
 }
 
@@ -1501,9 +1528,13 @@ VOID Snd_se_stad(ULONG bits, VECTOR* pVec)
     extra = pEdt->monopoly >> 5;
     ch = pEdt->monopoly & 0x1F;
     pno = pEdt->pan_prog & 0x7F;
+    // the tone attributes follow the VAB header (0x20 bytes) and 128 program attributes (0x800 bytes),
+    // in tables of 16 tones (0x200 bytes); the table at index pno is taken
     pTone = (VagAtr*)(pVh + ((pno << 9) + 0x820));
     pVag = pTone + tno;
     pri = pEdt->tone_pri & 0xF;
+    // the room's reverb setting goes into the mode byte of the tone played, and also into the pan byte
+    // of the table's first tone
     pVag->mode = pTone->pan = G.pRoom->Reverb_lv;
     if (ch < 16)
     {
@@ -1534,16 +1565,20 @@ VOID Snd_se_stad(ULONG bits, VECTOR* pVec)
     {
         Pan_vol.left = Pan_vol.right = pVag->vol;
     }
+    // reached for a voice below 16 as well, with ch still the voice number; Entory has 8 entries, and
+    // the index is not checked
     pReq = &Entory[ch];
     pReq->SENo = se_no;
     pReq->Be_flg = 1;
     pReq->Vid = vab;
     pReq->Pno = pno;
     pReq->Tno = tno;
-    pReq->Note = pVag->min;
+    pReq->Not = pVag->min;      // each tone is keyed at the lowest note of its range
     pReq->Fin = pVag->shift;
-    pReq->Vol_l = Pan_vol.left;
-    pReq->Vol_r = Pan_vol.right;
+    pReq->Vol = Pan_vol.left;
+    pReq->Vor = Pan_vol.right;
+    // further tones go to the channels that follow, with the same volumes and no priority check; ch
+    // is not checked against the number of channels
     while (extra != 0)
     {
         ch++;
@@ -1557,10 +1592,10 @@ VOID Snd_se_stad(ULONG bits, VECTOR* pVec)
         pReq->Vid = vab;
         pReq->Pno = pno;
         pReq->Tno = tno;
-        pReq->Note = pVag->min;
+        pReq->Not = pVag->min;
         pReq->Fin = pVag->shift;
-        pReq->Vol_l = Pan_vol.left;
-        pReq->Vol_r = Pan_vol.right;
+        pReq->Vol = Pan_vol.left;
+        pReq->Vor = Pan_vol.right;
         extra--;
     }
 }
@@ -1602,7 +1637,7 @@ VOID Snd_se_enem(UCHAR se_no)
     tno = pEdt->tone_pri >> 4;
     extra = pEdt->monopoly >> 5;
     ch = pEdt->monopoly & 0x1F;
-    ch -= 16;
+    ch -= 16;                   // voice to channel; there is no case for a voice below 16
     pno = pEdt->pan_prog & 0x7F;
     pTone = (VagAtr*)(pVh + ((pno << 9) + 0x820));
     pVag = pTone + tno;
@@ -1620,10 +1655,10 @@ VOID Snd_se_enem(UCHAR se_no)
     pReq->Vid = vab;
     pReq->Pno = pno;
     pReq->Tno = tno;
-    pReq->Note = pVag->min;
+    pReq->Not = pVag->min;
     pReq->Fin = pVag->shift;
-    pReq->Vol_l = Pan_vol.left;
-    pReq->Vol_r = Pan_vol.right;
+    pReq->Vol = Pan_vol.left;
+    pReq->Vor = Pan_vol.right;
     while (extra != 0)
     {
         extra--;
@@ -1642,10 +1677,10 @@ VOID Snd_se_enem(UCHAR se_no)
         pReq->Vid = vab;
         pReq->Pno = pno;
         pReq->Tno = tno;
-        pReq->Note = pVag->min;
+        pReq->Not = pVag->min;
         pReq->Fin = pVag->shift;
-        pReq->Vol_l = Pan_vol.left;
-        pReq->Vol_r = Pan_vol.right;
+        pReq->Vol = Pan_vol.left;
+        pReq->Vor = Pan_vol.right;
     }
 }
 
@@ -1668,6 +1703,7 @@ VOID Snd_se_walk(USHORT no, USHORT lr)
     kutu = Floor_check(G.pEm->Pos_x, G.pEm->Pos_z);
     pParts = G.pEm->pSin_parts_ptr;
     pParts += lr;
+    // 0x06050D00 and 0x06032000 are Esp_call codes: effect id 6 with types 5 and 3
     if ((UCHAR)kutu & 0x80)
     {
         ofs.vx = 0;
@@ -1704,7 +1740,7 @@ VOID Snd_se_walk(USHORT no, USHORT lr)
     pEdt += no;
     ch = pEdt->monopoly & 0x1F;
     ch -= 16;
-    ch += lr != 4;
+    ch += lr != 4;              // part 4 uses the entry's channel, any other part the next one
     pri = pEdt->tone_pri & 0xF;
     pno = pEdt->pan_prog & 0x7F;
     pTone = (VagAtr*)(pVh + ((pno << 9) + 0x820));
@@ -1723,10 +1759,10 @@ VOID Snd_se_walk(USHORT no, USHORT lr)
     pReq->Vid = vab;
     pReq->Pno = pno;
     pReq->Tno = tno;
-    pReq->Note = (Rnd() & 2) + pVag->min;
+    pReq->Not = (Rnd() & 2) + pVag->min;    // at random, the tone's lowest note or 2 above it
     pReq->Fin = pVag->shift;
-    pReq->Vol_l = Pan_vol.left;
-    pReq->Vol_r = Pan_vol.right;
+    pReq->Vol = Pan_vol.left;
+    pReq->Vor = Pan_vol.right;
 }
 
 VOID Snd_se_call(VOID)
@@ -1739,8 +1775,8 @@ VOID Snd_se_call(VOID)
         i--;
         if (Entory[i].Be_flg != 0)
         {
-            SsUtKeyOnV(i + 16, Entory[i].Vid, Entory[i].Pno, Entory[i].Tno, Entory[i].Note, Entory[i].Fin,
-                       Entory[i].Vol_l, Entory[i].Vol_r);
+            SsUtKeyOnV(i + 16, Entory[i].Vid, Entory[i].Pno, Entory[i].Tno, Entory[i].Not, Entory[i].Fin,
+                       Entory[i].Vol, Entory[i].Vor);
             Entory[i].Be_flg = 0;
         }
         if (SpuGetKeyStatus(1 << (i + 16)) == 0)
@@ -1787,6 +1823,7 @@ VOID Snd_se_3D(VECTOR* pVec)
     dx = abs(pView->View_p[0] - pVec->vx);
     dz = abs(pView->View_p[2] - pVec->vz);
     dy = abs(pView->View_p[1] - pVec->vy);
+    // dist = sqrt(horizontal distance squared + height term squared) / 250.
     // the height term is not dy itself but the camera height less dy
     dist = SquareRoot0((pView->View_p[1] - dy) * (pView->View_p[1] - dy) +
                        SquareRoot0(dx * dx + dz * dz) * SquareRoot0(dx * dx + dz * dz)) / 250u;
@@ -1795,6 +1832,8 @@ VOID Snd_se_3D(VECTOR* pVec)
         dist = 0x7F;
     }
 
+    // sedir = the source's angle from the view direction, 0..0xFFF (4096 = one turn). The angle from
+    // the origin to the camera is taken off both directions and cancels in their difference
     vol0 = Snd_se_dir_ck(pView->View_p[0], pView->View_p[2], pVec->vx, pVec->vz);
     vol1 = Snd_se_dir_ck(pView->View_p[0], pView->View_p[2], pView->View_r[0], pView->View_r[2]);
     vol0 -= Snd_se_dir_ck(0, 0, pView->View_p[0], pView->View_p[2]);
@@ -1808,12 +1847,13 @@ VOID Snd_se_3D(VECTOR* pVec)
         sedir = vol0 - vol1;
     }
 
-    if (sedir == 0 || sedir == 0x1000 || sedir == 0x800)
+    if (sedir == 0 || sedir == 0x1000 || sedir == 0x800)   // straight ahead or behind
     {
         Pan_vol.left = Pan_vol.right = 0x89;
     }
     else
     {
+        // from 0x800 on the right side is the quieter one, below it the left side
         if (sedir & 0x800)
         {
             ck_flg0 = 1;
@@ -1824,6 +1864,10 @@ VOID Snd_se_3D(VECTOR* pVec)
             ck_flg0 = 0;
             ck_flg1 = 1;
         }
+        // n = the angle's place in its quarter turn, / 8 (0..127). In the second and fourth quarters n
+        // grows from the side towards the front-back axis, so there the LRVT index is mirrored (0x400
+        // itself is not). The mirror is 0x89 - n: for n below 10 that is 128 or more, past the end of
+        // LRVT, in the first entries of PANVT
         if (sedir > 0x400 && sedir < 0xC00)
         {
             sedir = (sedir & 0x3FF) >> 3;
@@ -1845,6 +1889,8 @@ VOID Snd_se_3D(VECTOR* pVec)
         Pan_vol.right = ck_flg0 * vol1 + ck_flg1 * vol0;
         Pan_vol.left = ck_flg0 * vol0 + ck_flg1 * vol1;
     }
+    // the masks do not clamp, so a result above 0x7F or below 0 wraps to another volume: a side at
+    // 0x89 stays above 0x7F while less than 10 is taken off
     Pan_vol.left -= PANVT[dist];
     Pan_vol.right -= PANVT[dist];
     Pan_vol.left &= 0x7F;
@@ -1860,6 +1906,8 @@ SHORT Snd_se_dir_ck(LONG B_x, LONG B_z, LONG T_x, LONG T_z)
 
     dx = T_x - B_x;
     dz = T_z - B_z;
+    // the result is -atan2(dz, dx) in 4096ths of a turn. catan takes the tangent with 4096 = 1.0 and
+    // covers only +-0x400, so half a turn is added when dx is negative
     if (dx != 0)
     {
         cang = catan((dz << 12) / dx);

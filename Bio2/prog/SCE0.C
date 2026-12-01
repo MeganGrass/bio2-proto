@@ -26,7 +26,7 @@
 // globals without an initialiser
 SCENARIO Sce;               // script state
 
-// water grid size per Sc_id: width, depth
+// water grid size per Type: cells per row, rows
 UCHAR Mizu_size_tbl[9][2] =
 {
     {  4, 18 },    // 0 //
@@ -40,7 +40,7 @@ UCHAR Mizu_size_tbl[9][2] =
     { 12,  9 }     // 8 //
 };
 
-// first row in Mizu_struct_tbl per Sc_id
+// first row in Mizu_struct_tbl per Type
 UCHAR Mizu_tbl[9] =
 {
     0,     // 0 //
@@ -54,7 +54,8 @@ UCHAR Mizu_tbl[9] =
     105    // 8 //
 };
 
-// one bit per cell, one row per depth step, bit 15 = first cell
+// shapes of the water grids: one halfword per row, one bit per cell, bit 15 = first cell. The
+// grid of a Type is the Mizu_size_tbl[Type][1] rows from row Mizu_tbl[Type]
 USHORT Mizu_struct_tbl[114] =
 {
     0x6000,    // 0 //
@@ -173,7 +174,7 @@ USHORT Mizu_struct_tbl[114] =
     0xF9F0     // 113 //
 };
 
-// script opcode handlers
+// script opcode handlers, by opcode
 SCE_JMP_FUNC Sce_jmp_tbl[95] =
 {
     (SCE_JMP_FUNC)Nop,                 // 0 //
@@ -391,6 +392,9 @@ VOID Mizu_trans(OBJ_MODEL_WORK* pOwork, ULONG toumei)
     SortGT3_lno((TMD_HEAD*)pOwork->pTmd, &((POLY_GT3*)pOwork->pPacket)[G.Cbuf_id], &pOwork->Poly_rgb, toumei);
     SortGT4_lno((TMD_HEAD*)pOwork->pTmd2, &((POLY_GT4*)pOwork->pPacket2)[G.Cbuf_id], &pOwork->Poly_rgb, toumei);
 
+    // cells are squares of side 0x708 (1800). The grid turns about the object's position in
+    // quarter turns (1024 of 4096 each): Vec starts at the centre of the first cell, half a side
+    // from that position in x and in z, and XX and ZZ are the signed steps along x and z
     dir = pOwork->Cdir.vy / 1024;
     switch (dir)
     {
@@ -420,11 +424,14 @@ VOID Mizu_trans(OBJ_MODEL_WORK* pOwork, ULONG toumei)
         break;
     }
 
+    // each set bit takes the model's next quadrangle (a packet per display buffer, so pP goes on
+    // by 2). The top byte of a packet's tag is its length in words: 0x0C is a whole POLY_GT4,
+    // and with 0 the GPU draws nothing
     pP = (POLY_GT4*)pOwork->pPacket2;
     pP += G.Cbuf_id;
-    Dx = Mizu_size_tbl[pOwork->Sc_id][0];
-    Dz = Mizu_size_tbl[pOwork->Sc_id][1];
-    pRow = &Mizu_struct_tbl[Mizu_tbl[pOwork->Sc_id]];
+    Dx = Mizu_size_tbl[pOwork->Type][0];
+    Dz = Mizu_size_tbl[pOwork->Type][1];
+    pRow = &Mizu_struct_tbl[Mizu_tbl[pOwork->Type]];
 
     switch (dir)
     {
@@ -487,6 +494,7 @@ ULONG Em_kind_search(ULONG Id)
 {
     ULONG i;                        // byte offset of the pair in Em_kind_tbl
 
+    // the test is the reverse of what the 0xFF end mark calls for: the body never runs
     for (i = 0; Em_kind_tbl[i] == 0xFF; i += 2)
     {
         if (Em_kind_tbl[i] == Id)
@@ -502,6 +510,9 @@ VOID Sce_rnd_set(VOID)
     ULONG d0;                       // random state, then the new state
     ULONG d1;                       // the old state shifted left once
 
+    // new high halfword: bits 0-14 of the old state's high halfword shifted up one, with bit 15 of
+    // the low halfword brought in below. New low halfword: the old low halfword plus the new high
+    // one, modulo 0x10000
     d0 = Sce.Random_base;
     d1 = d0 << 1;
     d0 += d1 >> 16;
@@ -528,6 +539,7 @@ VOID Sce_model_init(VOID)
         if (G.pOld_tim != G.pRoom->pOmodel[i].Tim_adr)
         {
             G.pOld_tim = G.pRoom->pOmodel[i].Tim_adr;
+            // an address equal to the room's own is a file offset of 0: no TIM
             if (G.pRoom->pOmodel[i].Tim_adr != (ULONG*)G.pRoom)
             {
                 Mapping_tim(G.pRoom->pOmodel[i].Tim_adr);
@@ -559,7 +571,9 @@ VOID Sce_work_clr_at(VOID)
     OBJ_MODEL_WORK* o;              // room object work
     OBJ_MODEL_WORK* end;            // end of the room's object works
 
+    // At_obj_no and the At_sce_no after it are written as one halfword
     *(USHORT*)&G.Player.At_obj_no = 0xFFFF;
+    // the live slots need not be together: go on until Enemy_num of them have been seen
     e = G.Enemy;
     n = 0;
     max = G.Enemy_num;
@@ -599,7 +613,7 @@ VOID Sce_work_clr_set(VOID)
     G.SaveData.Em_set_num = 0;
     G.Room_enemy_flg = 0;
     G.Room_player_flg = 0;
-    Cc_work.Num = 0;
+    Cc_work.Ccol_no = 0;
     G.Status_flg &= ~STAT_ROOM_ENTRY_B;
     G.Status_flg &= ~STAT_ROOM_ENTRY_A;
 }
@@ -623,6 +637,8 @@ VOID Event_init(SCE_TASK* pSce, ULONG Evt_no)
     pSce->Routine0 = 0;
     pSce->Ifel_ctr[0] = -1;
     pSce->Loop_ctr[0] = -1;
+    // the if-block stack emptied is that of the present depth, though the depths reset above are
+    // those of depth 0
     pSce->pS_SP = pSce->Stack[pSce->Sub_ctr];
     pScd = Sce.pCScd;
     pSce->Data = pScd + ((USHORT*)pScd)[Evt_no];
@@ -656,6 +672,7 @@ VOID Event_exec(ULONG Task_level, ULONG Evt_no)
         }
     }
     Sce.Sce_task[Task_level].Sub_ctr = 0;
+    // clear the 12 halfwords of Spd, two at a time
     pSpd = (ULONG*)Sce.Sce_task[Task_level].Spd;
     i = 6;
     do
@@ -712,6 +729,7 @@ VOID Sce_scheduler_main(VOID)
         }
         while (1)
         {
+            // run records until one returns something other than 1
             while ((ret = Sce_jmp_tbl[*pSce->Data](pSce)) == 1)
             {
             }
@@ -723,6 +741,7 @@ VOID Sce_scheduler_main(VOID)
             {
                 break;
             }
+            // false inside an if block: go on at the address that Ifel_ck pushed
             pSce->Data = *--pSce->pS_SP;
             pSce->Ifel_ctr[pSce->Sub_ctr]--;
         }

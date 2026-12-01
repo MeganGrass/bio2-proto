@@ -15,20 +15,23 @@
 #include <LIBGTE.H>
 #include <LIBGPU.H>
 
-// a TMD object entry as the drawing functions see it. A routine that reads triangle packets by
-// halfwords casts pPrim
+// a TMD object entry as the drawing functions see it. In the game's models a packet at prim_top
+// is index words only, 3 for a triangle or 4 for a quadrangle, each a normal number (low half)
+// and a vertex number (high half); the texture words are kept apart (see tagTMD_OBJ). The Sort
+// and PresetObject functions with _tmd in their names, and Tmd_tex_move, read standard TMD
+// packets instead, where a header word and the texture words come before the index words
 struct tagTMD_HEAD
 {
-    SVECTOR* pVert;         // vertices
-    ULONG n_vert;           // number of vertices
-    SVECTOR* pNorm;         // normals
+    SVECTOR* ver_top;       // vertices
+    ULONG n_ver;            // number of vertices
+    SVECTOR* nor_top;       // normals
     ULONG unk0C;            // not read here
-    ULONG* pPrim;           // packets
-    ULONG n_prim;           // number of packets
+    ULONG* prim_top;        // packets
+    ULONG n_poly;           // number of packets
 };
 
 // the start of a model work: its two primitive lists, each a TMD object and double-buffered
-// packets for GT3 or GT4
+// packets, GT3 for the first and GT4 for the second
 struct tagMD_WORK
 {
     ULONG Attribute;        // bits 2-3: semi-transparency mode (texture page bits) of new packets;
@@ -55,7 +58,7 @@ struct tagTMD_OBJ
     ULONG* scale;
 };
 
-// data of an item AOT record, after its region
+// data of an item AOT record, after its region (SCE_AOT or SCE_AOT2)
 struct tagITEM_AOT_DATA
 {
     USHORT Item_id;         // item id
@@ -72,12 +75,12 @@ struct tagDATA_POS
 };
 
 // globals
-extern CODE_PTR Mess_func_tbl[];    // message end routines, called by MOJIDISP
+extern CODE_PTR Mess_func_tbl[];    // routines that messages call (Mess_branch_exec)
 // enemy archive tables (DEF\CD_EMD.H)
 extern DATA_POS cdemd0_pos[64];     // CDEMD0.EMS file index, by enemy Id - 0x10
-extern UCHAR cdemd0_sum[64];        // CDEMD0.EMS checksum table
+extern UCHAR cdemd0_sum[64];        // check byte of each CDEMD0.EMS file
 extern DATA_POS cdemd1_pos[64];     // CDEMD1.EMS file index, by enemy Id - 0x10
-extern UCHAR cdemd1_sum[64];        // CDEMD1.EMS checksum table
+extern UCHAR cdemd1_sum[64];        // check byte of each CDEMD1.EMS file
 extern UCHAR Md_unused_data0[];     // unused
 extern CHAR Emd_name[];             // enemy model path, unused
 extern CHAR Emd_pl_name[];          // player's enemy model path, unused
@@ -87,60 +90,66 @@ extern SHORT Bomb_tbl[];            // scale of a part's polygon offsets for eac
 // prototypes
 
 /*
-    removes the item of the AOT record at G.pAot_data: clears the record's Id
-    and the Be_flg of its model, sets its flag in Item_flg and stores its id in
-    Get_id
+    takes away the item of the AOT record at G.pAot_data: clears the record's Id
+    (switching the area off) and the Be_flg of the item's model
+    Ob_model[Om_no] (Om_no is not checked), sets its flag in Item_flg and stores
+    its id in Get_id. A message routine (Mess_func_tbl)
  */
 VOID Item_aot_off(VOID);
 
 /*
-    moves the textured primitives of a TMD, mapping its offsets first if needed.
-    Du is added to the high half of a primitive's third word and Dv, from bit
-    22, to its second word: Mode 0 adds Du, 1 adds Dv, 2 both. Returns the
-    first word of the file
+    shifts the textures that a standard TMD's textured primitives use, mapping
+    its offsets first if needed: adds Du to each texture page and Dv to each
+    CLUT row. Mode 0 adds Du, 1 adds Dv, 2 both. Returns the first word of the
+    TMD. Unused
  */
 ULONG Tmd_tex_move(UCHAR Mode, ULONG* pTmd, LONG Du, LONG Dv);
 
 /*
-    maps a model's offsets, adds the texture page Ctp and CLUT row Ccl to its
-    texture records (Mode 0 the page, 1 the row, 2 both) and moves the records
-    to the block that ends at MD_PRIM_TOP. Returns the first word of the file
+    prepares a game model's TMD for the textures' place in VRAM: maps its
+    offsets, adds the texture page Ctp and CLUT row Ccl to its texture records
+    (Mode 0 the page, 1 the row, 2 both) and moves the records to the block that
+    ends at MD_PRIM_TOP. Returns the first word of the TMD (Emd_load puts the
+    model data's size there)
  */
 ULONG Mapping_tmd(UCHAR Mode, ULONG* pTmd_adr, ULONG Ctp, ULONG Ccl);
 
 /*
-    reads the model file of enemy pEm->Id to Mem_top, sets the work's data
-    pointers, colour, texture page and CLUT, uploads the texture, sleeps the
-    task for a frame and maps the model. pEm->Model_type 1 moves the model down
-    over the sub0 animation data; 2 drops the file's base animation and uses the
-    player's. The arguments Id and Model_type are not read. Returns the first
-    free address after the model
+    loads the model file of enemy pEm->Id from the player's enemy archive to
+    Mem_top: sets the work's data pointers, colour, texture page and CLUT,
+    uploads the texture, sleeps the task for a frame and maps the model.
+    pEm->Model_type 1 moves the model down over the sub0 and sub1 motion data
+    (Sce_em_set then points the sub pointers at an earlier enemy's); 2 drops
+    the file's main motion data and uses the player's. The arguments Id and
+    Model_type are not read. Returns the first free address after the model
  */
 ULONG* Emd_load(ULONG Id, ULONG Model_type, ENEMY_WORK* pEm, UCHAR* Mem_top);
 
 /*
-    builds two POLY_GT3 packets at G_packet for each raw TMD triangle packet of
-    a model and stores their address in pMw->pPacket. Returns the address after
-    them
+    builds two POLY_GT3 packets (one per display buffer), mid grey, at G_packet
+    for each standard TMD triangle packet of pMw's first object and stores their
+    address in pMw->pPacket. Returns the address after them. Unused
  */
 ULONG* PresetObjectGT3_tmd(MD_WORK* pMw, ULONG* G_packet);
 
 /*
-    builds two POLY_GT4 packets at G_packet for each raw TMD quadrangle packet
-    of a model and stores their address in pMw->pPacket2; the code byte written
-    is that of a triangle. Returns the address after them
+    does what PresetObjectGT3_tmd does for quadrangles, with the second object
+    and pMw->pPacket2; the code byte written is that of a triangle. Unused
  */
 ULONG* PresetObjectGT4_tmd(MD_WORK* pMw, ULONG* G_packet);
 
 /*
-    turns the offsets in a model's object entries into addresses, once
+    turns the offsets in a TMD's object entries into addresses, once; pHead
+    points at the TMD's second word, its flags
  */
 VOID mapModelingData(ULONG* pHead);
 
 /*
-    projects and lights the textured triangles of raw TMD packets and adds the
-    facing ones with a depth of 64 or more to this buffer's Ot1. Toumei 1 makes
-    them semi-transparent. Stores the packet code in pCol->cd
+    projects and lights the textured triangles of standard TMD packets and adds
+    the facing ones with a depth of 64 or more to this buffer's Ot1. bp is this
+    buffer's first packet. The GTE matrices must already be set. pCol is the
+    base colour. Toumei 1 makes the triangles semi-transparent. Stores the
+    packet code in pCol->cd
  */
 VOID SortGT3_tmd(TMD_HEAD* pTmd, POLY_GT3* bp, CVECTOR* pCol, ULONG Toumei);
 
@@ -150,8 +159,9 @@ VOID SortGT3_tmd(TMD_HEAD* pTmd, POLY_GT3* bp, CVECTOR* pCol, ULONG Toumei);
 VOID SortGT4_tmd(TMD_HEAD* pTmd, POLY_GT4* bp, CVECTOR* pCol, ULONG Toumei);
 
 /*
-    composes m0 with m1 into m2; of m1's translation only the low 16 bits of
-    each component are used. Leaves m0 in the GTE rotation and translation
+    composes two transforms into m2: m1 applied first, then m0. Of m1's
+    translation only the low 16 bits (signed) of each component are used. m2 may
+    be m1. Leaves m0 in the GTE rotation and translation
  */
 VOID CompM(MATRIX* m0, MATRIX* m1, MATRIX* m2);
 
@@ -170,18 +180,20 @@ VOID SortGT3_lno(TMD_HEAD* pTmd, POLY_GT3* bp, CVECTOR* pCol, ULONG Toumei);
 VOID SortGT4_lno(TMD_HEAD* pTmd, POLY_GT4* bp, CVECTOR* pCol, ULONG Toumei);
 
 /*
-    moves a model's packets to another texture page and texture position: adds U
-    and V to the texture coordinates and replaces the low five bits of the
-    texture page by Tpage. The new CLUT id is the old row advanced by Clut,
-    ORed with the old row bits; its x bits are lost.
+    shifts the textures of a model's built packets: adds U and V to the texture
+    coordinates and replaces the low five bits of the texture page (the page
+    number) by Tpage. It also adds Clut to the CLUT row, but then ORs the old
+    row bits, not the x bits, into the new id: the rows get mixed and the CLUT's
+    x is lost. Unused
  */
 VOID Texture_Move(MD_WORK* pW, USHORT Tpage, USHORT U, USHORT V, USHORT Clut);
 
 /*
     draws a blown apart part's triangles unlit in the part's colour, without a
-    facing test, queuing those with a depth of 64 or more. Each is offset by its
-    second vertex, scaled by Bomb_tbl of the blast frame Free.Bomb.Cnt0: x and z
-    by 1/32, y, after adding 300, by 1/64
+    facing test, queuing those with a depth of 64 or more. The GTE must hold
+    the part's screen transform. Each triangle is displaced in model space by
+    (x / 32, (y + 300) / 64, z / 32) * Bomb_tbl[Free.Bomb.Cnt0], where x, y, z
+    is its second vertex, so the pieces fly apart as the blast frame advances
  */
 VOID Bomb_Parts_SortGT3(TMD_HEAD* pTmd, POLY_GT3* pPacket, PARTS_W* pP);
 
@@ -192,11 +204,12 @@ VOID Bomb_Parts_SortGT3(TMD_HEAD* pTmd, POLY_GT3* pPacket, PARTS_W* pP);
 VOID Bomb_Parts_SortGT4(TMD_HEAD* pTmd, POLY_GT4* pPacket, PARTS_W* pP);
 
 /*
-    draws a part's lit triangles with the first vertex of each moved by the
-    height offset Free.Ryu.Gt3_y, which takes one step of Gt3_gy per call. The
-    offset is cut so that the part's world y plus the vertex's model y plus the
-    offset is at most 0. Culling uses the unmoved vertex. Queues those with a
-    depth of 64 or more and stores the packet code in pCol->cd
+    draws a part's lit triangles with the first vertex of each moved along the
+    world y axis by Free.Ryu.Gt3_y, which takes one step of Gt3_gy per call.
+    The offset is cut so that the part's world y plus the vertex's model y plus
+    the offset is at most 0 (y points down). Culling uses the unmoved vertex.
+    Queues those with a depth of 64 or more and stores the packet code in
+    pCol->cd
  */
 VOID Ryu_Parts_SortGT3(TMD_HEAD* pTmd, POLY_GT3* pPacket, CVECTOR* pCol, PARTS_W* pP);
 
@@ -207,20 +220,22 @@ VOID Ryu_Parts_SortGT3(TMD_HEAD* pTmd, POLY_GT3* pPacket, CVECTOR* pCol, PARTS_W
 VOID Ryu_Parts_SortGT4(TMD_HEAD* pTmd, POLY_GT4* pPacket, CVECTOR* pCol, PARTS_W* pP);
 
 /*
-    makes every packet of a model semi-transparent and sets bit 5 of its
-    texture page
+    sets every packet of a model, in both buffers, semi-transparent and sets
+    bit 5 of its texture page (a bit of the semi-transparency mode). The drawing
+    functions write the packet code again. Unused
  */
 VOID Late_set(MD_WORK* pMw);
 
 /*
-    averages the second and third vertex colours of this buffer's packets with
-    Pluscolor_1 and Pluscolor_2
+    tints this buffer's packets of a model: averages each polygon's second vertex
+    colour with Pluscolor_1 and its third with Pluscolor_2 (0x00BBGGRR). The lit
+    drawing functions write these colours anew, so it is applied after them
  */
 VOID Model_color_plus(MD_WORK* pMw, ULONG Pluscolor_1, ULONG Pluscolor_2);
 
 /*
-    moves G.pEm in x and z by the distance Spd_x along its direction turned by
-    Dir
+    moves G.pEm one step in x and z: the distance Spd_x, in the direction of its
+    heading turned by Dir (4096 = one turn; 0x800 moves backwards)
 
     declared without a parameter list outside MD_SUB.C: those callers pass their
     arguments unconverted (SCE_AT a LONG direction, EM20 an INT expression)
@@ -232,9 +247,9 @@ VOID Add_speedXZ();
 #endif
 
 /*
-    projects and lights the textured triangles of raw TMD packets into packets
-    pPk and queues the facing ones with a depth of 64 or more, setting each
-    queued one semi-transparent. Stores the packet code in pCol->cd
+    projects and lights the textured triangles of standard TMD packets into
+    packets pPk and queues the facing ones with a depth of 64 or more, setting
+    each queued one semi-transparent. Stores the packet code in pCol->cd
  */
 VOID SortGT3_tmd_semi(TMD_HEAD* pTmd, POLY_GT3* pPk, CVECTOR* pCol);
 
@@ -245,36 +260,42 @@ VOID SortGT4_tmd_semi(TMD_HEAD* pTmd, POLY_GT4* pPk, CVECTOR* pCol);
 
 /*
     swings the four hair parts, parts 17 to 20, which hang in a chain from part
-    8. Rebuilds pEm->M and part 8's world matrix first and reduces part 0's
-    Cdir.vz to 0-0xFFF
+    8 (the neck part that Rot_neck turns), for one frame. Rebuilds pEm->M and
+    part 8's world matrix first and reduces part 0's Cdir.vz to 0-0xFFF
  */
 VOID Op_PartsSort05(ENEMY_WORK* pEm);
 
 /*
-    swings one hanging part under the parent matrix opw. Two points below its
-    old position (distance jyu and jyu_x, shifted down by mg and mg_x) lag
-    behind its new position and give the angles about Z and X. Each of the two
-    spring angles kept in Free.Neck is damped by 1 / air_u (air_u_x) and pulled
-    toward z_under (x_under) with strength ow (ow_x). Sets the part's world
-    position from M.t under opw, and its Cdir and world rotation from the two
-    new angles and the heading now_y.
+    swings one hanging part under the parent matrix opw, one frame of a damped
+    pendulum about Z and about X.
+    jyu, jyu_x: length of the pendulum for the angle about Z and about X
+    mg, mg_x: extra drop of its lag point along the world y axis
+    ow, ow_x: strength of the pull toward the rest angle z_under, x_under
+    air_u, air_u_x: damping; each speed loses 1 / air_u of itself per frame
+    now_y: heading of the part this frame
+    The speeds are kept in Free.Neck, the angles in Cdir. Sets the part's world
+    position (M.t under opw), its Cdir and its world rotation
  */
 VOID Kami_rot05(PARTS_W* pP_ptr, MATRIX* opw, SHORT jyu, SHORT mg, SHORT ow, SHORT air_u, SHORT z_under,
                 SHORT jyu_x, SHORT mg_x, SHORT ow_x, SHORT air_u_x, SHORT x_under, SHORT now_y);
 
 /*
-    returns the angle about Z of a lagging part from its offset (rxz sideways,
-    ry vertical)
+    returns the angle about Z of a hanging part from (rxz, ry), its offset from
+    its lag point (sideways, and down the y axis): atan2(rxz, -ry), 4096 = one
+    turn, the turn about Z that points the part's +y axis at the lag point
  */
 SHORT W_rot(SHORT rxz, SHORT ry);
 
 /*
-    returns the angle about X of a lagging part from its offset
+    returns the angle about X of a hanging part: atan(rxz / |ry|), within a
+    quarter turn either way, where rxz is the z offset from its lag point
+    negated and ry the y offset. For ry = 0 it returns the quarter turn of the
+    opposite sign
  */
 SHORT W_rot_x(SHORT rxz, SHORT ry);
 
 /*
-    projects and lights a model's textured triangles, from records of six
+    projects and lights a game model's textured triangles, from records of six
     halfwords, and adds the facing ones with a depth of 64 or more to this
     buffer's Ot1. Toumei 1 makes them semi-transparent. Stores the packet code
     in pCol->cd
@@ -288,10 +309,12 @@ VOID SortGT3_neo(TMD_HEAD* pTmd, POLY_GT3* bp, CVECTOR* pCol, ULONG Toumei);
 VOID SortGT4_neo(TMD_HEAD* pTmd, POLY_GT4* bp, CVECTOR* pCol, ULONG Toumei);
 
 /*
-    builds both buffers' POLY_GT3 packets of a model at G_packet and stores
-    their address in pMw->pPacket. The model's object entry is tagged with their
-    address, and packets for an entry already tagged are copied from there.
-    Returns the address after the packets
+    builds both buffers' POLY_GT3 packets of a game model, mid grey, at
+    G_packet from its texture records and stores their address in pMw->pPacket.
+    The object entry's seventh word, the records' address, is then replaced by
+    the packets' address tagged with 0xFF in the top byte; for an entry already
+    tagged, the packets are copied from there instead. Returns the address after
+    the packets
  */
 ULONG* PresetObjectGT3_neo(MD_WORK* pMw, ULONG* G_packet);
 

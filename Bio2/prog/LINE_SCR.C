@@ -17,7 +17,8 @@
 // globals without an initialiser
 LINE_SCR Line;              // screen line effect work
 
-// sine wave of the rasta effect
+// sine wave of the rasta effect: one period in 256 entries, amplitude 127. Entry i is about
+// 127 * sin(2 * pi * (i + 1) / 256)
 SCHAR sin_tbl[256] =
 {
     3,      // 0 //
@@ -278,7 +279,7 @@ SCHAR sin_tbl[256] =
     0       // 255 //
 };
 
-// amplitude-1 quake (X, Y) offset pairs, one per quake step
+// amplitude-1 quake: 16 (x, y) offset pairs in pixels, one per quake step
 UCHAR quake_tbl1[32] =
 {
     0,      // 0 //
@@ -315,7 +316,7 @@ UCHAR quake_tbl1[32] =
     0       // 31 //
 };
 
-// (X, Y) offset pairs of any other amplitude, one per quake step
+// the same for any other amplitude
 UCHAR quake_tbl2[32] =
 {
     0,      // 0 //
@@ -353,7 +354,7 @@ UCHAR quake_tbl2[32] =
 };
 
 // Scr_rasta state
-static LONG sinpuku = 64;   // divisor for sin_tbl
+static LONG sinpuku = 64;   // divisor for sin_tbl: 64 leaves row offsets of -1, 0 and 1
 static LONG hacho = 2;      // phase step per line
 static LONG speed = 2;      // phase advance per call
 static LONG mode = 0;       // unused
@@ -399,8 +400,11 @@ VOID Scr_quake(ULONG Amp)
         return;
     }
 
+    // Ot0 is drawn after Ot1 and Ot2, from slot 7 down: the moves act on the picture those two
+    // drew, ahead of everything Ot0 already holds
     line_mode_set(0, 7);
 
+    // every screen line moves D1 pixels left and takes the row D2 below it
     i = 0;
     do
     {
@@ -420,6 +424,7 @@ VOID Scr_rasta(ULONG Amp_x, ULONG Amp_y)
     D0 = Line.Line_ctr0;
     line_mode_set(0, 7);
 
+    // the wave is 256 / hacho = 128 lines long. speed equals hacho, so each call moves it up one line
     i = 0;
     do
     {
@@ -439,6 +444,9 @@ VOID line_trans(LONG Line_no, LONG Slide_ofs, LONG Copy_ofs)
 
     if ((Slide_ofs | Copy_ofs) != 0 && Slide_ofs <= 0)
     {
+        // the picture moves within the buffer being drawn, whose rows start at VRAM y 0 or 240.
+        // The line takes its source row from column -Slide_ofs on and puts it at column 0; the
+        // -Slide_ofs pixels at its right end keep what they had
         pMove = &Line.Line_move[G.Cbuf_id][Line_no];
         D0 = Line_no + G.Cbuf_id * 240;
         Ofs = G.Cbuf_id * 240;
@@ -459,6 +467,10 @@ VOID line_trans(LONG Line_no, LONG Slide_ofs, LONG Copy_ofs)
             pMove->sy = D0 + Copy_ofs;
         }
 
+        // as in an overlapping memory move, a row must be read before its own line is written over
+        // it. Lines are queued top to bottom: moves that read from above go to the head of the slot,
+        // so they run bottom up; the others are appended to the chain, so they run top down. This
+        // orders each group within itself; all of the first group runs before the second
         if (Copy_ofs < 0)
         {
             addPrim(Line.pOt, pMove);
@@ -473,6 +485,7 @@ VOID line_trans(LONG Line_no, LONG Slide_ofs, LONG Copy_ofs)
 
 VOID line_scr_end(VOID)
 {
+    // a tag word is length << 24 | address of the next primitive; only the address is replaced
     *Line.pPrim_keep0 = (*Line.pPrim_keep0 & 0xFF000000) | (Line.Keep_tag0 & 0xFFFFFF);
 }
 
@@ -494,6 +507,8 @@ VOID line_mode_set(ULONG Ot_no, ULONG Prio)
         break;
     }
 
+    // an empty primitive goes in at the head of the slot and starts the chain. The link it gets, to
+    // what the slot held, is kept for line_scr_end
     addPrim(pOt, &Line.Null_prim[G.Cbuf_id]);
     Line.Keep_tag0 = Line.Null_prim[G.Cbuf_id];
     Line.pPrim_keep0 = &Line.Null_prim[G.Cbuf_id];

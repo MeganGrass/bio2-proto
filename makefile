@@ -8,7 +8,7 @@
 ## See tools\link.txt for the link.
 
 ## tools\sdkroot.ini defines local PSY-Q SDK paths and DOSBox
-## tools\ccps.exe, tools\sdklibbuild.exe and tools\doslink.exe read sdkroot.ini
+## tools\ccps.exe, tools\sdklibbuild.exe, tools\gen_linkscript.exe and tools\doslink.exe read sdkroot.ini
 -include tools/sdkroot.ini
 $(foreach v,PSYQ_4_0 PSYQ_3_5 DOSBOX,$(if $($(v)),,$(error $(v) is not set -- add it to tools\sdkroot.ini)))
 
@@ -25,24 +25,24 @@ ifneq ($(findstring msys,$(MAKE_HOST))$(findstring cygwin,$(MAKE_HOST)),)
 else
 .SHELLFLAGS	:=/c
 endif
+## The recipes below run aspsx by its bare name: it is PSY-Q 4.0's ASPSX.EXE, found through this PATH
 PATH		:=$(PSYQ_4_0)\PSYQ;$(PATH)
 CC			=tools\ccps.exe
 ## The main executable and the overlays are linked in one run by PSY-Q 3.5 PSYLINK 2.37 under DOSBox
-## (makefile.link, tools\doslink.c).
+## (makefile.link, tools\doslink.c). CPE is the tool that makes PSX.EXE from the linker's PSX.CPE.
 CPE			=tools\cpe2exe.exe
 
 ## makefile.link names files under this directory (@OUT@)
 OUT			=OBJ\PSX
 EXE_NAME	=PSX.EXE
-## first address after the main image: the overlays load here
+## the address the overlays load at (hexadecimal): cpe2exe leaves what loads at or above it out of PSX.EXE
 OVL_ADDR	=80100000
 ## Each overlay is one unit, Bio2\prog\NAME.C: a stage's unit #includes the sources of its enemies, and TITLE.C
-## #includes SELECT.C; an #included source has no compile line of its own. OVL_NAMES lists the enemy sources that no
-## stage includes yet: they are compiled and linked by nothing. tools\gen_linkscript.exe requires every other source
-## to be included by makefile.link or #included by a source that is.
-OVL_NAMES	=
+## #includes SELECT.C; an #included source has no compile line of its own. tools\gen_linkscript.exe requires every
+## source to be included by makefile.link or #included by a source that is.
 
 ## Commandline ##
+## ccps makes one object from one source in any case: it ignores -c, as it does other CCPSX-style flags
 CCOPT		=-c
 ## -Wa,sNAME gives an overlay object its own NAME.* sections, which makefile.link puts in the overlay's group
 OVLOPT		=-Wa,s
@@ -52,8 +52,8 @@ OVLOPT		=-Wa,s
 CCFLAGS		=-O2 -G 0 -membedded-data -Wall -comments-c++
 
 ## Project ##
-## Catches "forgot to run setup.bat" up front with a clear message, instead of a confusing failure
-## deep in the PSYLINK step. Skipped for the "sdklib", "clean" and "checkproj" targets themselves, since none
+## Catches "forgot to run setup.bat" up front with a clear message, instead of a failure part-way
+## through the build. Skipped for the "sdklib", "clean" and "checkproj" targets themselves, since none
 ## needs the custom libraries or the compiler to already exist.
 ifeq ($(filter sdklib clean checkproj,$(MAKECMDGOALS)),)
 ifeq ($(wildcard tools/gcc-2.6.3-psx/cc1.exe),)
@@ -72,13 +72,12 @@ checkproj:
 	tools\projcheck.exe
 
 ## Every object is recompiled each run. The recipe first deletes the outputs and objects of the last run, so a build
-## that stops anywhere leaves no PSX.EXE that looks current and no old object to link.
+## that stops anywhere leaves no PSX.EXE that looks current and no old object to link. It stops at once if the last
+## run's PSX.EXE cannot be deleted.
 build:
 	-tools\projcheck.exe
 	if not exist $(OUT) mkdir $(OUT)
 	del /q $(OUT)\*.OBJ $(OUT)\*.EXE $(OUT)\*.CPE $(OUT)\*.MAP $(OUT)\*.SYM $(OUT)\*.BIN $(OUT)\*.s $(OUT)\*.tmp.i $(OUT)\*.LNK $(OUT)\*.LOG $(OUT)\*.CFG 2>nul & if exist $(OUT)\$(EXE_NAME) exit 1
-	if exist $(OUT)\fill rmdir /s /q $(OUT)\fill
-	mkdir $(OUT)\fill
 ## tools\gen_serial.exe rewrites Bio2\def\SERIAL.H with the date and time of this build, ahead of every compile
 	tools\gen_serial.exe
 	set CCPS_FLAGS=$(CCFLAGS)&& $(CC) $(CCOPT) Bio2\prog\ATTACK.C -o$(OUT)\ATTACK.OBJ
@@ -136,11 +135,6 @@ build:
 	aspsx -q -G0 $(OUT)\ASM_crlf.s -o$(OUT)\ASM.OBJ
 	tools\lf2crlf.exe Bio2\def\SBSS.S $(OUT)\SBSS_crlf.s
 	aspsx -q -G0 $(OUT)\SBSS_crlf.s -o$(OUT)\SBSS.OBJ
-## The stand-ins: the commons that hold the .bss no source defines (Bio2\config\bssfill.txt), in two objects,
-## because the linker's order of two names of one bucket depends on which object it reads first (makefile.link)
-	tools\bssfill.exe gen Bio2\config\bssfill.txt $(OUT)\fill
-	aspsx -q -G0 $(OUT)\fill\HOLDA.s -o$(OUT)\fill\HOLDA.OBJ
-	aspsx -q -G0 $(OUT)\fill\HOLDZ.s -o$(OUT)\fill\HOLDZ.OBJ
 ## The ID words: every overlay file starts with its ID. tools\gen_overlay_id.exe writes one NAME_id.s per overlay;
 ## the object is named NAMEID.OBJ, because the linker takes 8.3 names only
 	tools\gen_overlay_id.exe $(OUT)
@@ -162,17 +156,14 @@ build:
 ## The link of the main executable and the overlays. tools\gen_linkscript.exe resolves makefile.link's placeholders
 ## into $(OUT)\PSX.LNK, checking it against the sources; tools\doslink.exe runs PSY-Q 3.5's PSYLINK 2.37 under
 ## DOSBox and fails unless the linker's log reports no error and the outputs, the overlays' .BIN files included, exist;
-## tools\bssfill.exe checks that every uninitialised global and stand-in is where bssfill.txt says, that .bss ends
-## where it says and that no game object uses a stand-in's name; cpe2exe writes the PS-X EXE header. Nothing is
-## patched after the link.
-	tools\gen_linkscript.exe $(OUT) -x $(OVL_NAMES)
+## cpe2exe writes PSX.EXE, the PS-X EXE header and the main image, from PSX.CPE. Nothing is patched after the link.
+	tools\gen_linkscript.exe $(OUT)
 	tools\doslink.exe $(OUT)
-	tools\bssfill.exe check Bio2\config\bssfill.txt $(OUT)\PSX.MAP $(OUT)
 	$(CPE) $(OUT)\PSX.CPE $(OUT)\$(EXE_NAME) $(OVL_ADDR)
 
 ## Builds the custom PSY-Q libraries into $(CUSTOM_SDK) (tools\sdk_order.txt, tools\sdklibbuild.c) -- run this via
-## setup.bat, not as part of a normal build. Needs DOSBox: PSY-Q 3.5's PSYLIB, which moves the members, is a DOS
-## program.
+## setup.bat, not as part of a normal build. Needs DOSBox: PSY-Q 3.5's PSYLIB, which moves or removes the members,
+## is a DOS program.
 sdklib:
 	$(if $(word 2,$(PSYQ_3_5)),$(error PSYQ_3_5 in tools\sdkroot.ini may not hold a space: the copies below take the path as it stands))
 	if not exist $(CUSTOM_SDK) mkdir $(CUSTOM_SDK)
@@ -200,8 +191,8 @@ sdklib:
 	attrib -R $(CUSTOM_SDK)\LIBAPI.LIB
 	copy /Y $(PSYQ_3_5)\PSX\LIB\LIBC.LIB $(CUSTOM_SDK)\LIBC.LIB
 	attrib -R $(CUSTOM_SDK)\LIBC.LIB
-## tools\sdklibbuild.exe moves the members with PSY-Q 3.5's PSYLIB under DOSBox, checks every library against the
-## stock one, writes the stub objects and, last, names SNDWORK.LIB to LIBSND.LIB
+## tools\sdklibbuild.exe moves or removes the members with PSY-Q 3.5's PSYLIB under DOSBox, checks every library
+## against the stock one, writes the stub object (GTEREFS.OBJ) and, last, renames SNDWORK.LIB to LIBSND.LIB
 	tools\sdklibbuild.exe
 
 rebuild: clean all

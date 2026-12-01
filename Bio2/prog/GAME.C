@@ -52,7 +52,7 @@ LONG Model_tr_time_hcnt[2]; // VSync(1) line count before and after the timed dr
 // 32 x 480 VRAM rectangle, unused
 RECT Vram_rect_unk = { 448, 0, 32, 480 };
 
-// check byte of each item's picture in file 0x2A, by item id
+// check byte of each item's entry in ITPS_ITP, by item id (Cd_sum_ck)
 UCHAR Item_pix_sum[0x47] =
 {
     0xF3,   // 0 //
@@ -131,7 +131,8 @@ UCHAR Item_pix_sum[0x47] =
 // step of the item pick-up display
 UCHAR Item_get_step = 0;
 
-// corner x of the pick-up display's quad before scaling and turning
+// corner x of the pick-up display's quad from its centre, before scaling and turning. The corners
+// are top left, top right, bottom left and bottom right: 112 by 72, the size of the item's picture
 SHORT Map_quad_x[4] =
 {
     -56,    // 0 //
@@ -156,14 +157,14 @@ static POLY_FT4* pItem_get_poly;    // the pick-up display's quad, one per displ
 VOID Game_loop(VOID)
 {
     static INT Stop_bak;            // Stop_flg saved over the fade in
-    INT Pause;                      // debug pause toggle
+    INT Pause;                      // debug toggle: non-zero stops the camera cut switching
     INT cnt;                        // active enemies still to process
     ULONG Stop;                     // G.Stop_flg on entry to the fade in
     ULONG* pSys;                    // &G.System_flg, written through in the fade_in block
 
     Pause = 0;
     Title_game_init();
-    goto fade_in;
+    goto fade_in;    // the first pass starts with the fade in of the first room
 
     do
     {
@@ -179,24 +180,30 @@ VOID Game_loop(VOID)
             {
                 break;
             }
-            Door_time_ctr = VSync(-1);
+            Door_time_ctr = VSync(-1);    // start of the time that Set_door measures
             if (!(G.Status_flg & STAT_STATUS_SCREEN) && !(G.System_flg & SYS_SAVE_GAME))
             {
+                // a room change. No fade is set up here: the main loop darkens the last picture
+                // while SYS_FADE_OUT is set
                 G.System_flg |= SYS_FADE_OUT;
-                Bg_set_mode(1, 0);
+                Bg_set_mode(BG_MODE_NONE, 0);
                 G.Stop_flg = 0;
                 G.System_flg |= SYS_DOOR_INIT;
                 Set_door();
                 goto fade_in;
             }
+            // a menu screen: fade to black. Fade 0 subtracts a level that grows each frame, and
+            // turns off when the level passes 0x7FFF
             Fade_set(0x200, 0x1800, 7, 0);
             Fade_adjust(0, 0, 0, 0);
             Game.Doordemo_flg = DOORDEMO_ROOM_SWAP;
+            // falls through; the fade has only just started
         case DOORDEMO_ROOM_SWAP:
             if (!Fade_status(0))
             {
                 break;
             }
+            // hold the screen black: no step, full level
             Fade_set(0x200, 0, 7, 0);
             Fade_adjust(0, 0x7FFF, 0xFFFFFF, 0);
             Task_sleep(2);
@@ -213,6 +220,8 @@ VOID Game_loop(VOID)
                 {
                     Task_execute(1, Status_task);
                 }
+                // both screens suspend this task (slot 0) and signal it when they close, so
+                // this sleep lasts as long as the screen is up
                 Task_sleep(1);
                 G.Status_flg &= ~STAT_PL_BUSY;
                 G.Status_flg &= ~STAT_STATUS_SCREEN;
@@ -220,22 +229,29 @@ VOID Game_loop(VOID)
             else if (G.System_flg & SYS_SAVE_GAME)
             {
                 G.System_flg &= ~SYS_SAVE_GAME;
-                Card_access(0, 0x80200000, 0, 0);
+                Card_access(0, 0x80200000, 0, 0);    // mode 0: the save screen
             }
             Game.Doordemo_flg = DOORDEMO_PLAYER_RESET;
+            // falls through
         case DOORDEMO_PLAYER_RESET:
         fade_in:
+            // Routine_0 0 has Player_move run Pl_init. Stop_flg is set to 7, bits 0-2, which
+            // stop nothing, so in this pass the player, the enemies and the scripts run a
+            // frame. The old Stop_flg is kept for after the fade in
             pSys = &G.System_flg;
             G.Player.Routine_0 = 0;
             Stop = G.Stop_flg;
             G.Stop_flg = 7;
             *pSys &= ~SYS_DOOR_INIT;
             Stop_bak = Stop;
+            // from black: the subtracted level falls from 0x7FFF until the fade turns off
             Fade_set(0x200, -0x1800, 7, 0);
             Fade_adjust(0, 0, 0xFFFFFF, 0);
             Game.Doordemo_flg = DOORDEMO_STOP_FLG_ONLY;
             break;
         case DOORDEMO_STOP_FLG_ONLY:
+            // stop everything that bits 24-31 stop while the fade in lasts; bits set during the
+            // frame just run are kept for afterwards
             Game.Doordemo_flg = DOORDEMO_FADE_IN;
             Stop_bak |= G.Stop_flg;
             G.Stop_flg |= 0xFF000000;
@@ -249,8 +265,9 @@ VOID Game_loop(VOID)
             break;
         }
 
-        if (!(G.Stop_flg & STOP_DEBUG_MENU))
+        if (!(G.Stop_flg & STOP_GAME_PROCESS))
         {
+            // the word at Padd1 holds Padd1_trg in its high half: R2 newly pressed with L1 held
             if ((*(ULONG*)&G.Padd1 & ((PAD_R2 << 16) | PAD_L1)) == ((PAD_R2 << 16) | PAD_L1))
             {
                 Pause ^= 1;
@@ -261,6 +278,7 @@ VOID Game_loop(VOID)
             }
             if (!(G.Status_flg & STAT_PL_BUSY) && !(G.Stop_flg & STOP_PAD_LOCK))
             {
+                // Select and Start held: the option screen; Start pressed: the status screen
                 if ((G.Padd1 & (PAD_SELECT | PAD_START)) == (PAD_SELECT | PAD_START) && !(G.Status_flg & STAT_STATUS_SCREEN))
                 {
                     G.Status_flg |= STAT_STATUS_SCREEN;
@@ -272,6 +290,7 @@ VOID Game_loop(VOID)
                 }
                 if (G.Status_flg & STAT_STATUS_SCREEN)
                 {
+                    // the flag, also set by a map screen area, waits while Damage_flg is not 0
                     if (G.Player.Damage_flg == 0)
                     {
                         G.Status_flg |= STAT_PL_BUSY;
@@ -281,7 +300,7 @@ VOID Game_loop(VOID)
                 }
             }
             Sce_scheduler();
-            SetSpadStack();
+            SetSpadStack();    // these run with their stack in the scratchpad, the fast RAM
             Die_demo();
             Enemy_move();
             Player_move();
@@ -296,6 +315,10 @@ VOID Game_loop(VOID)
             Psp_trans();
         }
 
+        // for this frame only, make light 2 of the cut a point light 1200 ahead of the player
+        // along its heading and 800 above (y points down), fading to nothing at a distance of
+        // 6000. The cut's lights (0x28 bytes) are saved at the free-work pointer, which is not
+        // advanced, and put back below
         if (Game.Plight_flg)
         {
             Memcpy(G.pFree_work, &G.pRoom->pLight[G.SaveData.Cut_no], 0x28);
@@ -303,6 +326,7 @@ VOID Game_loop(VOID)
             SCRATCH_SV->vz = 0;
             Rot_vector(G.Player.Cdir_y, SCRATCH_SV, SCRATCH_SV);
             G.pRoom->pLight[G.SaveData.Cut_no].Mode[2] = 0;
+            // each part of the light's colour is raised to at least an orange (210, 140, 80)
             if (G.pRoom->pLight[G.SaveData.Cut_no].Col[2][0] < 0xD2)
             {
                 G.pRoom->pLight[G.SaveData.Cut_no].Col[2][0] = 0xD2;
@@ -321,6 +345,8 @@ VOID Game_loop(VOID)
             G.pRoom->pLight[G.SaveData.Cut_no].L[2] = 0x1770;
         }
 
+        // draw the player and the enemies in use, and keep their positions in Old_x to Old_z.
+        // Slots are gone through until Enemy_num works in use have been seen
         SetSpadStack();
         G.pEm = (ENEMY_WORK*)&G.Player;
         Joint_trans2(G.pEm);
@@ -342,6 +368,7 @@ VOID Game_loop(VOID)
             G.pEm++;
         } while (cnt != 0);
 
+        // only the player and the enemies above are lit by the extra light
         if (Game.Plight_flg)
         {
             Memcpy(&G.pRoom->pLight[G.SaveData.Cut_no], G.pFree_work, 0x28);
@@ -367,10 +394,11 @@ VOID Title_game_init(VOID)
     Bg_image_set(320, 240, 0);
     Main.Vloop = 0;
     Fade_off(0);
-    *(USHORT*)&G.Ctpage = 0x80F;
+    *(USHORT*)&G.Ctpage = 0x80F;    // Ctpage = texture page 15, Cclut = CLUT row 8
 
     if (G.System_flg & SYS_NEW_GAME)
     {
+        // the start of each player; its x, z and floor are overwritten from Room_pos below
         if (!(G.Status_flg & STAT_PLAYER))
         {
             G.SaveData.Room_no = 0x17;
@@ -398,7 +426,7 @@ VOID Title_game_init(VOID)
         G.Player.Pos_z = Room_pos[G.SaveData.Stage_no][G.SaveData.Room_no].Z;
         G.Player.Old_z = Room_pos[G.SaveData.Stage_no][G.SaveData.Room_no].Z;
         G.Player.nFloor = Room_pos[G.SaveData.Stage_no][G.SaveData.Room_no].nFloor;
-        G.Player.Ground = -(G.Player.nFloor * 1800);
+        G.Player.Ground = -(G.Player.nFloor * 1800);    // floors are 1800 apart; y points down
         G.Player.Pos_y = G.Player.Ground;
     }
     else
@@ -426,7 +454,7 @@ VOID Title_game_init(VOID)
     Set_room();
     Die_demo_init();
     Main.Bg_chg_flg = 1;
-    Bg_set_mode(0, 0);
+    Bg_set_mode(BG_MODE_PICTURE, 0);
     Snd_bgm_play_ck();
     Task_sleep(1);
     Main.Vloop = 2;
@@ -438,6 +466,7 @@ VOID Set_door(VOID)
 
     if (G.pSce_aot_on == 0)
     {
+        // a jump from the debug menu
         Bg_set_mode(BG_MODE_CLEAR, 0);
         G.SaveData.Room_no_old = G.SaveData.Room_no;
         G.SaveData.Room_no = DbgMenu_wk.J_room[DbgMenu_wk.J_stage];
@@ -460,7 +489,7 @@ VOID Set_door(VOID)
     {
         Bg_set_mode(BG_MODE_CLEAR, 0);
         Door_texture_load();
-        Task_execute(1, Door_main);
+        Task_execute(1, Door_main);    // the door animates in slot 1 while this task loads
         do
         {
             Task_sleep(1);
@@ -488,21 +517,23 @@ VOID Set_door(VOID)
     Set_room();
     if (G.System_flg & SYS_DOOR_PROCESS)
     {
+        // read the cut's background now, and have Bg_draw skip its own read. The room's
+        // background file comes just before its first room file; each cut takes 32 sectors
         G.System_flg |= SYS_BS_READ_SKIP;
-        Cd_rd_ctrl.Type = 2;
-        Cd_rd_ctrl.Size = pBs_size[G.SaveData.Room_no][G.SaveData.Cut_no];
-        Cd_rd_ctrl.File_no = Rdt_tbl[G.SaveData.Stage_no][G.SaveData.Room_no] - 1;
-        Cd_rd_ctrl.Sector = (floc[Cd_rd_ctrl.File_no].sec_high << 16) + floc[Cd_rd_ctrl.File_no].sector
+        Cd_rd_ctrl.Check_sum_flg = 2;    // bit 1: check against the background check sums
+        Cd_rd_ctrl.Fsize = pBs_size[G.SaveData.Room_no][G.SaveData.Cut_no];
+        Cd_rd_ctrl.Fno = Rdt_tbl[G.SaveData.Stage_no][G.SaveData.Room_no] - 1;
+        Cd_rd_ctrl.Fsector = (floc[Cd_rd_ctrl.Fno].sec_high << 16) + floc[Cd_rd_ctrl.Fno].sector
                             + G.SaveData.Cut_no * 32;
         Cd_read_adr((ULONG*)BG_BS_BUF, 2, "BS");
-        Cd_rd_ctrl.Type = 0;
+        Cd_rd_ctrl.Check_sum_flg = 0;
     }
     Door_time_ctr = VSync(-1) - Door_time_ctr;
     while (G.System_flg & SYS_DOOR_PROCESS)
     {
         Task_sleep(1);
     }
-    Bg_set_mode(0, 0);
+    Bg_set_mode(BG_MODE_PICTURE, 0);
     Main.Bg_chg_flg = 1;
     Snd_bgm_play_ck();
     Task_sleep(1);
@@ -525,6 +556,12 @@ VOID Item_get_move(VOID)
     case 0:
         break;
     case 1:
+        // the quad starts flat, though it is a textured one: its four corners all sample texel
+        // (112, 0) of the 8-bit page at VRAM (960, 0). That texel, at VRAM x 1016, is cleared to
+        // colour index 0, and entry 0 of the CLUT on line 489 is set to 0xFFFF, white with the
+        // semi-transparency bit. So the quad shows half of what is behind it plus half of that
+        // white shaded by the quad's colour (0x80 = unchanged): with the colour black, as it is
+        // first drawn, it just halves the brightness of what is behind it
         Rect.x = 0x3F8;
         Rect.y = 0;
         Rect.w = 1;
@@ -557,6 +594,8 @@ VOID Item_get_move(VOID)
         Item_get_dir = 0x800;
         break;
     case 2:
+        // counts 0 to 16: the angle goes from half a turn to a full one, the size from 17 times
+        // to 1
         Item_get_poly_set(Item_get_cnt, Item_get_dir, 0, 0);
         Item_get_dir += 0x80;
         if (++Item_get_cnt >= 0x11)
@@ -569,12 +608,15 @@ VOID Item_get_move(VOID)
         break;
     case 3:
         AddPrim(&G.Ot0[G.Cbuf_id][7], &pItem_get_poly[G.Cbuf_id]);
-        if (Monitor.Task[1].Status == 0)
+        if (Monitor.Task[1].Tcb_status == 0)
         {
             Item_get_step = 4;
         }
         break;
     case 4:
+        // half a turn about the horizontal middle line, a sixteenth of a turn a frame: the half
+        // height goes from 36 through 0 to -36. A positive value puts the top corners below the
+        // bottom ones, so the flip ends upright
         y = rcos(Item_get_dir) * 36 / 4096;
         Item_get_dir += 0x100;
         for (i = 0; i < 2; i++)
@@ -584,6 +626,9 @@ VOID Item_get_move(VOID)
             pItem_get_poly[i].y2 = 108 - y;
             pItem_get_poly[i].y3 = 108 - y;
         }
+        // edge on: map the picture's TIM to texture page 15 (the page at (960, 0)) and CLUT row 9
+        // (line 489), and give the quad its 112 by 72 texels. A texture halfword is u | v << 8.
+        // The TIM is mapped once per quad, to the same place both times
         if (Item_get_cnt == 4)
         {
             for (i = 0; i < 2; i++)
@@ -603,9 +648,12 @@ VOID Item_get_move(VOID)
         {
             break;
         }
+        // falls through when the flip is over
     case 5:
         Item_get_slot = Search_item();
         G.Stop_flg = Stop_save;
+        // ids 0x0E to 0x13 are double width: there is room only when the first empty slot is
+        // not the last one
         if ((UCHAR)(Moji.Mess_item - 0xE) < 6)
         {
             if (Item_get_slot < (UINT)(G.SaveData.Max_item_num - 1))
@@ -636,7 +684,10 @@ VOID Item_get_move(VOID)
         {
             break;
         }
+        // falls through when the message has ended
     case 7:
+        // bit 0 of Mess_flg is the answer, 1 = No. On Yes the message has already run
+        // Item_aot_off, which hides the item's model and has done part of what is done here
         if (Item_get_slot >= 0 && !(Moji.Mess_flg & 1))
         {
             SCE_AOT* pAot = G.pAot_data;        // the item's AOT record
@@ -644,6 +695,7 @@ VOID Item_get_move(VOID)
             UCHAR Sat = pAot->Type; // the record's type byte
 
             pAot->Id = 0;
+            // the item data follows the area's region, which is longer in a four-point record
             if (Sat & 0x80)
             {
                 pData = (ITEM_AOT_DATA*)((UCHAR*)pAot + 0x14);
@@ -653,6 +705,7 @@ VOID Item_get_move(VOID)
                 pData = (ITEM_AOT_DATA*)((UCHAR*)pAot + 0xC);
             }
             G.SaveData.Get_id = pData->Item_id;
+            // the item list picture comes after the TIM in the entry that was read
             Set_item(G.Get_item_id, pData->Item_num, G.pFree_work + 0x21A0);
             Flg_on(G.SaveData.Item_flg, pData->Flg_no);
             *(USHORT*)&pData->Om_no = 0;    // one halfword store: clears Om_no and the byte after it
@@ -666,6 +719,8 @@ VOID Item_get_move(VOID)
         }
         break;
     case 8:
+        // the size goes from 16/16 to 0, upright and at the texture's own brightness.
+        // Item_get_dir counts on but is not used
         Item_get_poly_set(0x10 - Item_get_cnt, 0, 1, 0x80);
         Item_get_dir += 0x80;
         if (++Item_get_cnt >= 0x11)
@@ -695,6 +750,7 @@ VOID Item_get_poly_set(USHORT Scale, USHORT Dir, INT Mode, INT Col)
             Sv.vx = Map_quad_x[i] * Scale / 16;
             Sv.vz = Map_quad_y[i] * Scale / 16;
         }
+        // screen x and y are turned as vx and vz, since Rot_vector turns about the y axis
         Rot_vector(Dir, &Sv, &Sv);
         Xy[0][i] = Sv.vx + 160;
         Xy[1][i] = Sv.vz + 108;
@@ -715,11 +771,11 @@ VOID Item_get_poly_set(USHORT Scale, USHORT Dir, INT Mode, INT Col)
 
 VOID Item_get_pix_load(VOID)
 {
-    Cd_rd_ctrl.File_no = ITPS_ITP;
-    Cd_rd_ctrl.Size = 0x3000;
-    Cd_rd_ctrl.Sector = (floc[ITPS_ITP].sec_high << 16) + floc[ITPS_ITP].sector;
-    Cd_rd_ctrl.Sector += G.Get_item_id * 6;
-    floc[ITPS_ITP].sum = Item_pix_sum[G.Get_item_id];
+    Cd_rd_ctrl.Fno = ITPS_ITP;
+    Cd_rd_ctrl.Fsize = 0x3000;
+    Cd_rd_ctrl.Fsector = (floc[ITPS_ITP].sec_high << 16) + floc[ITPS_ITP].sector;
+    Cd_rd_ctrl.Fsector += G.Get_item_id * 6;    // six 0x800 byte sectors per item
+    floc[ITPS_ITP].sum = Item_pix_sum[G.Get_item_id];    // Cd_sum_ck checks what was read against it
     Cd_read_adr(G.pFree_work, 1, "GET ITEM PIX");    // the third argument is not read
     Task_exit();
 }

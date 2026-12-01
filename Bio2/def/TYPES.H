@@ -167,7 +167,7 @@ typedef int INT;
 typedef unsigned int UINT;
 typedef long long LONGLONG;
 typedef unsigned long long ULONGLONG;
-typedef void (*CODE_PTR)();
+typedef void (*CODE_PTR)();     // pointer to a function without a parameter list, as in jump tables
 typedef long int LONG;
 typedef unsigned long int ULONG;
 
@@ -175,7 +175,7 @@ typedef void VOID;
 
 typedef UINT BOOL;
 
-// a halfword viewed as two bytes; the byte pair stays declared inside the union
+// a 16-bit value that can also be reached as its low and high bytes
 typedef union WORK_LH
 {
     USHORT l;           // full 16-bit value

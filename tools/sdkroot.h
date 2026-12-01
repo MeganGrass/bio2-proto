@@ -10,8 +10,10 @@
 
 /*
     Shared helper: loads each PSY-Q SDK install root from tools\sdkroot.ini, read next to the
-    executable. sdkroot.ini is the only place these paths live for the tools; a missing ini or a
-    missing key is an error, with no built-in default.
+    executable, and any other key of that file that a tool asks for (tools\dosbox.h: DOSBOX).
+    sdkroot.ini is the only place these paths live for the tools; a missing ini or a missing key
+    is an error, with no built-in default. Also here: the DOS drive letters that the tools which
+    use DOSBox agree on.
 */
 #ifndef SDKROOT_H
 #define SDKROOT_H
@@ -33,9 +35,10 @@
 typedef struct
 {
     char psyq_4_0[MAX_PATH];        /* PSYQ_4_0: preprocessor and assembler */
-    char psyq_3_5[MAX_PATH];        /* PSYQ_3_5: headers, GTE table, libraries and linker */
+    char psyq_3_5[MAX_PATH];        /* PSYQ_3_5: headers, libraries, linker and librarian */
 } SDKROOTS;
 
+/* the folder of this executable, without a trailing backslash; "." if it cannot be found */
 static void sdkroot_exe_dir(char* out, size_t outsz)
 {
     char path[MAX_PATH];
@@ -58,7 +61,12 @@ static void sdkroot_exe_dir(char* out, size_t outsz)
     out[outsz - 1] = 0;
 }
 
-/* exits with a clear message if ini_path or key is missing -- no hardcoded fallback path */
+/*
+    Gets the value of key from the ini at ini_path. A line reads KEY=value: blanks and tabs may stand ahead of KEY, none
+    between it and '=', those at the end of the value are dropped, and '#' starts a comment anywhere in a line (so a
+    value cannot hold one). The first line of the key counts. Exits with a clear message if the ini or the key is
+    missing, or the key's value is empty -- no hardcoded fallback path.
+*/
 static void sdkroot_ini_require(const char* ini_path, const char* key, char* out, size_t outsz)
 {
     FILE* f = fopen(ini_path, "rb");
@@ -106,23 +114,29 @@ static void sdkroot_ini_require(const char* ini_path, const char* key, char* out
     exit(1);
 }
 
+/* the path of sdkroot.ini, which lies next to this executable */
+static void sdkroot_ini_path(char* out, size_t outsz)
+{
+    char exe_dir[MAX_PATH];
+    sdkroot_exe_dir(exe_dir, sizeof exe_dir);
+    snprintf(out, outsz, "%s\\sdkroot.ini", exe_dir);
+}
+
 /*
     Fills every field of r from tools\sdkroot.ini next to this executable. Exits with a clear
     message if the ini or either key is missing.
 */
 static void sdkroot_load(SDKROOTS* r)
 {
-    char exe_dir[MAX_PATH];
-    sdkroot_exe_dir(exe_dir, sizeof exe_dir);
     char ini_path[MAX_PATH + 32];
-    snprintf(ini_path, sizeof ini_path, "%s\\sdkroot.ini", exe_dir);
+    sdkroot_ini_path(ini_path, sizeof ini_path);
     sdkroot_ini_require(ini_path, "PSYQ_4_0", r->psyq_4_0, sizeof r->psyq_4_0);
     sdkroot_ini_require(ini_path, "PSYQ_3_5", r->psyq_3_5, sizeof r->psyq_3_5);
 }
 
 /*
-    Returns a heap copy of s with every '\' turned into '/' -- CPPPSX/CC1PSX's -I arguments want
-    forward slashes; everything else in this pipeline uses backslash. Caller frees the result.
+    Returns a heap copy of s with every '\' turned into '/'. ccps builds its paths into the SDK from
+    such copies, the preprocessor's -I folders among them. The result is the caller's to free.
 */
 static char* sdkroot_to_fwd(const char* s)
 {

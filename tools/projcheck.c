@@ -9,20 +9,25 @@
  */
 
 /*
-    Checks that bio2-proto.vcxproj and bio2-proto.vcxproj.filters list exactly the files in the tree.
+    Checks the file lists of bio2-proto.vcxproj and bio2-proto.vcxproj.filters against the tree and against
+    each other.
 
-    Expected files: everything under Bio2 (recursively); in tools the source, header, text and ini
-    files (not built .exe files or the custom-sdk directory); in the project root the makefiles,
-    batch files and .MD documents, except FUNCTION_MAP.MD, which does not belong in the project.
+    Files that must be listed: everything under Bio2 (recursively); the .c, .h, .txt, .ini, .s and .inc files
+    directly in tools (its subdirectories are not searched); in the project root makefile, makefile.link, the
+    batch files and the .MD documents, except FUNCTION_MAP.MD, which does not belong in the project. The
+    vcxproj may list other files too, as long as they exist.
 
-    Reported, with exit code 1 if any line is printed:
-      - a file on disk that the vcxproj does not list
+    Reported, with exit code 1 if there is any of these:
+      - an expected file on disk that the vcxproj does not list
       - a vcxproj entry whose file does not exist
       - an entry listed twice in the vcxproj
       - a vcxproj entry missing from the filters file, or a filters entry missing from the vcxproj
       - a <Filter> reference that no <Filter Include="..."> declares
 
-    Paths are compared case-insensitively with / and \ treated alike.
+    Names are compared case-insensitively. In the file paths of the two project files / and \ are treated alike.
+
+    Exit code 2: a wrong command line, a project root that cannot be entered, a project file that cannot be read,
+    or no memory.
 
     usage: projcheck [PROJECT_ROOT]      (default: the current directory)
 */
@@ -31,32 +36,64 @@
 #include <string.h>
 #include <ctype.h>
 #include <windows.h>
+#include "toolutil.h"
 
-typedef struct
-{
-    char** item;
-    int count;
-    int cap;
-} List;
+#define PROJECT_FILE    "bio2-proto.vcxproj"
+#define FILTERS_FILE    "bio2-proto.vcxproj.filters"
 
 static int problems;
 
-static void list_add(List* l, const char* s)
+static void out_of_memory(void)
 {
-    if (l->count == l->cap)
-    {
-        l->cap = l->cap ? l->cap * 2 : 256;
-        l->item = (char**)realloc(l->item, l->cap * sizeof(char*));
-        if (!l->item)
-        {
-            fprintf(stderr, "projcheck: out of memory\n");
-            exit(2);
-        }
-    }
-    l->item[l->count] = _strdup(s);
-    l->count++;
+    fprintf(stderr, "projcheck: out of memory\n");
+    exit(2);
 }
 
+static void list_add(STRLIST* list, const char* s)
+{
+    if (!strlist_add(list, s))
+    {
+        out_of_memory();
+    }
+}
+
+/* adds the characters from begin up to end */
+static void list_add_range(STRLIST* list, const char* begin, const char* end)
+{
+    if (!strlist_add_part(list, begin, (size_t)(end - begin)))
+    {
+        out_of_memory();
+    }
+}
+
+static int list_has(const STRLIST* list, const char* s)
+{
+    for (int i = 0; i < list->count; i++)
+    {
+        if (_stricmp(list->item[i], s) == 0)
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static char* read_file(const char* path)
+{
+    char* text = NULL;
+    size_t len;
+    LOADRESULT result = load_file(path, &text, &len);
+    if (result != FILE_LOADED)
+    {
+        fprintf(stderr, "projcheck: cannot %s %s\n", result == FILE_NOT_OPENED ? "open" : "read", path);
+        exit(2);
+    }
+    return text;
+}
+
+/* ---------------------------------------------------------------------------------------- the project files */
+
+/* turns every '/' into '\' */
 static void normalize(char* s)
 {
     for (; *s; s++)
@@ -68,118 +105,64 @@ static void normalize(char* s)
     }
 }
 
-static int list_find(const List* l, const char* s)
+/* the name of the element that the text at p lies in */
+static void element_of(const char* text, const char* p, char* name, size_t size)
 {
-    for (int i = 0; i < l->count; i++)
+    while (p > text && *p != '<')
     {
-        if (_stricmp(l->item[i], s) == 0)
-        {
-            return 1;
-        }
+        p--;
     }
-    return 0;
+    size_t n = 0;
+    for (p++; *p && !isspace((unsigned char)*p) && *p != '>' && n < size - 1; p++)
+    {
+        name[n++] = *p;
+    }
+    name[n] = 0;
 }
 
-static char* read_file(const char* path)
-{
-    FILE* f = fopen(path, "rb");
-    if (!f)
-    {
-        fprintf(stderr, "projcheck: cannot open %s\n", path);
-        exit(2);
-    }
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char* buf = (char*)malloc(n + 1);
-    if (!buf || fread(buf, 1, n, f) != (size_t)n)
-    {
-        fprintf(stderr, "projcheck: cannot read %s\n", path);
-        exit(2);
-    }
-    buf[n] = 0;
-    fclose(f);
-    return buf;
-}
-
-/* every <Tag Include="path"> in the project except ProjectConfiguration and Filter elements */
-static void parse_items(const char* text, List* out)
+/* every <Tag Include="path"> in a project or filters file, except ProjectConfiguration and Filter elements */
+static void parse_items(const char* text, STRLIST* out)
 {
     const char* p = text;
     while ((p = strstr(p, " Include=\"")) != NULL)
     {
-        const char* q = p;
-        while (q > text && *q != '<')
-        {
-            q--;
-        }
-        char tag[64];
-        int n = 0;
-        for (q++; *q && !isspace((unsigned char)*q) && *q != '>' && n < 63; q++)
-        {
-            tag[n++] = *q;
-        }
-        tag[n] = 0;
-        p += 10;
-        const char* e = strchr(p, '"');
-        if (!e)
+        char element[64];
+        element_of(text, p, element, sizeof element);
+        p += strlen(" Include=\"");
+        const char* end = strchr(p, '"');
+        if (!end)
         {
             break;
         }
-        if (strcmp(tag, "ProjectConfiguration") != 0 && strcmp(tag, "Filter") != 0)
+        if (strcmp(element, "ProjectConfiguration") != 0 && strcmp(element, "Filter") != 0)
         {
-            char* s = (char*)malloc(e - p + 1);
-            memcpy(s, p, e - p);
-            s[e - p] = 0;
-            normalize(s);
-            list_add(out, s);
-            free(s);
+            list_add_range(out, p, end);
+            normalize(out->item[out->count - 1]);
         }
-        p = e;
+        p = end;
     }
 }
 
-/* values of the given tag's attribute or text, depending on mode */
-static void parse_filter_decls(const char* text, List* out)
+/* whatever stands between each open and the next close after it */
+static void parse_between(const char* text, const char* open, const char* close, STRLIST* out)
 {
     const char* p = text;
-    while ((p = strstr(p, "<Filter Include=\"")) != NULL)
+    while ((p = strstr(p, open)) != NULL)
     {
-        p += 17;
-        const char* e = strchr(p, '"');
-        if (!e)
+        p += strlen(open);
+        const char* end = strstr(p, close);
+        if (!end)
         {
             break;
         }
-        char* s = (char*)malloc(e - p + 1);
-        memcpy(s, p, e - p);
-        s[e - p] = 0;
-        list_add(out, s);
-        free(s);
-        p = e;
+        list_add_range(out, p, end);
+        p = end;
     }
 }
 
-static void parse_filter_refs(const char* text, List* out)
-{
-    const char* p = text;
-    while ((p = strstr(p, "<Filter>")) != NULL)
-    {
-        p += 8;
-        const char* e = strstr(p, "</Filter>");
-        if (!e)
-        {
-            break;
-        }
-        char* s = (char*)malloc(e - p + 1);
-        memcpy(s, p, e - p);
-        s[e - p] = 0;
-        list_add(out, s);
-        free(s);
-        p = e;
-    }
-}
+/* ---------------------------------------------------------------------------------------- the tree */
 
+/* true if the extension of name is one of exts, a list with commas */
 static int has_ext(const char* name, const char* exts)
 {
     const char* dot = strrchr(name, '.');
@@ -205,43 +188,133 @@ static int has_ext(const char* name, const char* exts)
 }
 
 /* dir is relative to the root, without trailing slash; recurse adds subdirectories, exts filters files (NULL = all) */
-static void scan(const char* dir, int recurse, const char* exts, List* out)
+static void scan(const char* dir, int recurse, const char* exts, STRLIST* out)
 {
     char pattern[MAX_PATH];
-    WIN32_FIND_DATAA fd;
+    WIN32_FIND_DATAA found;
     snprintf(pattern, sizeof pattern, "%s\\*", dir);
-    HANDLE h = FindFirstFileA(pattern, &fd);
+    HANDLE h = FindFirstFileA(pattern, &found);
     if (h == INVALID_HANDLE_VALUE)
     {
         return;
     }
     do
     {
-        char rel[MAX_PATH];
-        if (strcmp(fd.cFileName, ".") == 0 || strcmp(fd.cFileName, "..") == 0)
+        char path[MAX_PATH];
+        if (strcmp(found.cFileName, ".") == 0 || strcmp(found.cFileName, "..") == 0)
         {
             continue;
         }
-        snprintf(rel, sizeof rel, "%s\\%s", dir, fd.cFileName);
-        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+        snprintf(path, sizeof path, "%s\\%s", dir, found.cFileName);
+        if (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
         {
             if (recurse)
             {
-                scan(rel, 1, exts, out);
+                scan(path, 1, exts, out);
             }
         }
-        else if (!exts || has_ext(fd.cFileName, exts))
+        else if (!exts || has_ext(found.cFileName, exts))
         {
-            list_add(out, rel);
+            list_add(out, path);
         }
-    } while (FindNextFileA(h, &fd));
+    } while (FindNextFileA(h, &found));
     FindClose(h);
 }
+
+/* the batch files and documents of the root, by their bare names, and the two makefiles */
+static void add_root_files(STRLIST* out)
+{
+    STRLIST scanned = {0};
+    scan(".", 0, "bat,md", &scanned);
+    for (int i = 0; i < scanned.count; i++)
+    {
+        const char* name = scanned.item[i] + strlen(".\\");
+        if (_stricmp(name, "FUNCTION_MAP.MD") != 0)
+        {
+            list_add(out, name);
+        }
+    }
+    list_add(out, "makefile");
+    list_add(out, "makefile.link");
+}
+
+/* the files that the project is to list */
+static void find_files(STRLIST* out)
+{
+    scan("Bio2", 1, NULL, out);
+    scan("tools", 0, "c,h,txt,ini,s,inc", out);
+    add_root_files(out);
+}
+
+/* ---------------------------------------------------------------------------------------- the checks */
 
 static void report(const char* what, const char* path)
 {
     printf("projcheck: %s: %s\n", what, path);
     problems++;
+}
+
+static void check_unlisted(const STRLIST* on_disk, const STRLIST* in_project)
+{
+    for (int i = 0; i < on_disk->count; i++)
+    {
+        if (!list_has(in_project, on_disk->item[i]))
+        {
+            report("on disk but not in " PROJECT_FILE, on_disk->item[i]);
+        }
+    }
+}
+
+static int listed_before(const STRLIST* list, int index)
+{
+    for (int i = 0; i < index; i++)
+    {
+        if (_stricmp(list->item[index], list->item[i]) == 0)
+        {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void check_project_entries(const STRLIST* in_project, const STRLIST* in_filters)
+{
+    for (int i = 0; i < in_project->count; i++)
+    {
+        const char* entry = in_project->item[i];
+        if (!file_exists(entry))
+        {
+            report("in " PROJECT_FILE " but not on disk", entry);
+        }
+        if (listed_before(in_project, i))
+        {
+            report("listed twice in " PROJECT_FILE, entry);
+        }
+        if (!list_has(in_filters, entry))
+        {
+            report("in " PROJECT_FILE " but not in " FILTERS_FILE, entry);
+        }
+    }
+}
+
+/* in_filters and in_project hold file paths; used and declared hold the names of filters */
+static void check_filters(const STRLIST* in_filters, const STRLIST* in_project, const STRLIST* used,
+    const STRLIST* declared)
+{
+    for (int i = 0; i < in_filters->count; i++)
+    {
+        if (!list_has(in_project, in_filters->item[i]))
+        {
+            report("in " FILTERS_FILE " but not in " PROJECT_FILE, in_filters->item[i]);
+        }
+    }
+    for (int i = 0; i < used->count; i++)
+    {
+        if (!list_has(declared, used->item[i]))
+        {
+            report("filter used but never declared", used->item[i]);
+        }
+    }
 }
 
 int main(int argc, char** argv)
@@ -257,81 +330,25 @@ int main(int argc, char** argv)
         return 2;
     }
 
-    char* proj = read_file("bio2-proto.vcxproj");
-    char* filt = read_file("bio2-proto.vcxproj.filters");
+    char* project = read_file(PROJECT_FILE);
+    char* filters = read_file(FILTERS_FILE);
 
-    List inproj = {0}, infilt = {0}, ondisk = {0}, decl = {0}, refs = {0};
-    parse_items(proj, &inproj);
-    parse_items(filt, &infilt);
-    parse_filter_decls(filt, &decl);
-    parse_filter_refs(filt, &refs);
+    STRLIST in_project = {0}, in_filters = {0}, on_disk = {0}, declared = {0}, used = {0};
+    parse_items(project, &in_project);
+    parse_items(filters, &in_filters);
+    parse_between(filters, "<Filter Include=\"", "\"", &declared);
+    parse_between(filters, "<Filter>", "</Filter>", &used);
+    find_files(&on_disk);
 
-    scan("Bio2", 1, NULL, &ondisk);
-    scan("tools", 0, "c,h,txt,ini,s,inc", &ondisk);
-    scan(".", 0, "bat,md", &ondisk);
-    int kept = 0;
-    for (int i = 0; i < ondisk.count; i++)
-    {
-        if (strncmp(ondisk.item[i], ".\\", 2) == 0)
-        {
-            memmove(ondisk.item[i], ondisk.item[i] + 2, strlen(ondisk.item[i]) - 1);
-        }
-        if (_stricmp(ondisk.item[i], "FUNCTION_MAP.MD") != 0)
-        {
-            ondisk.item[kept] = ondisk.item[i];
-            kept++;
-        }
-    }
-    ondisk.count = kept;
-    list_add(&ondisk, "makefile");
-    list_add(&ondisk, "makefile.link");
-
-    for (int i = 0; i < ondisk.count; i++)
-    {
-        if (!list_find(&inproj, ondisk.item[i]))
-        {
-            report("on disk but not in bio2-proto.vcxproj", ondisk.item[i]);
-        }
-    }
-    for (int i = 0; i < inproj.count; i++)
-    {
-        if (GetFileAttributesA(inproj.item[i]) == INVALID_FILE_ATTRIBUTES)
-        {
-            report("in bio2-proto.vcxproj but not on disk", inproj.item[i]);
-        }
-        for (int j = 0; j < i; j++)
-        {
-            if (_stricmp(inproj.item[i], inproj.item[j]) == 0)
-            {
-                report("listed twice in bio2-proto.vcxproj", inproj.item[i]);
-                break;
-            }
-        }
-        if (!list_find(&infilt, inproj.item[i]))
-        {
-            report("in bio2-proto.vcxproj but not in bio2-proto.vcxproj.filters", inproj.item[i]);
-        }
-    }
-    for (int i = 0; i < infilt.count; i++)
-    {
-        if (!list_find(&inproj, infilt.item[i]))
-        {
-            report("in bio2-proto.vcxproj.filters but not in bio2-proto.vcxproj", infilt.item[i]);
-        }
-    }
-    for (int i = 0; i < refs.count; i++)
-    {
-        if (!list_find(&decl, refs.item[i]))
-        {
-            report("filter used but never declared", refs.item[i]);
-        }
-    }
+    check_unlisted(&on_disk, &in_project);
+    check_project_entries(&in_project, &in_filters);
+    check_filters(&in_filters, &in_project, &used, &declared);
 
     if (problems)
     {
-        printf("projcheck: %d problem(s) -- update bio2-proto.vcxproj and bio2-proto.vcxproj.filters\n", problems);
+        printf("projcheck: %d problem(s) -- update " PROJECT_FILE " and " FILTERS_FILE "\n", problems);
         return 1;
     }
-    printf("projcheck: bio2-proto.vcxproj and filters list all %d files\n", ondisk.count);
+    printf("projcheck: " PROJECT_FILE " and filters list all %d files\n", on_disk.count);
     return 0;
 }

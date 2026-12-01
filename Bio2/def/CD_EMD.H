@@ -11,7 +11,8 @@
 #ifndef CD_EMD_H
 #define CD_EMD_H
 
-// CDEMD0.EMS file index: the enemy models of the first character, by enemy Id - 0x10
+// CDEMD0.EMS file index: the enemy model files used while STAT_PLAYER is off (PL0), by enemy Id - 0x10.
+// Each entry is {sector within the archive, size in bytes}; {NULL, NULL} = no file.
 DATA_POS cdemd0_pos[64] =
 {
     { 0x0000, 0x000345E0 },      //  0 // EM10.EMD
@@ -80,7 +81,7 @@ DATA_POS cdemd0_pos[64] =
     { NULL, NULL }               // 63 // EM4F.EMD
 };
 
-// CDEMD0.EMS checksum table
+// check byte of each CDEMD0.EMS file, by enemy Id - 0x10; Emd_load hands it to Cd_sum_ck through floc[].sum
 UCHAR cdemd0_sum[64] =
 {
     0xB9, 0xF1, 0x67, 0x8C, 0x00, 0x00, 0x67, 0x00, 0x71, 0x00, 0xC6, 0x00, 0x00, 0x00, 0x00, 0x00,    // 0 // EM10-EM1F
@@ -89,7 +90,7 @@ UCHAR cdemd0_sum[64] =
     0x32, 0x00, 0xB1, 0x00, 0x00, 0x32, 0x00, 0x32, 0x00, 0x0D, 0x00, 0xF4, 0x00, 0xD5, 0x00, 0x00     // 3 // EM40-EM4F
 };
 
-// CDEMD1.EMS file index: the enemy models of the other character, by enemy Id - 0x10
+// CDEMD1.EMS file index: as cdemd0_pos, for the files used while STAT_PLAYER is on (PL1)
 DATA_POS cdemd1_pos[64] =
 {
     { 0x0000, 0x00034720 },      //  0 // EM10.EMD
@@ -158,7 +159,7 @@ DATA_POS cdemd1_pos[64] =
     { NULL, NULL }               // 63 // EM4F.EMD
 };
 
-// CDEMD1.EMS checksum table
+// check byte of each CDEMD1.EMS file, as cdemd0_sum
 UCHAR cdemd1_sum[64] =
 {
     0xE8, 0x1F, 0x24, 0xE1, 0x00, 0x00, 0xE5, 0x00, 0xBC, 0x00, 0xC6, 0x00, 0x00, 0x00, 0x00, 0x00,    // 0 // EM10-EM1F

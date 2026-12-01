@@ -29,7 +29,7 @@ UCHAR Oba_ck_hit(ENEMY_WORK* pEm1, ENEMY_WORK* pEm2)
     USHORT radius2;                 // pEm2's radius toward pEm1
     USHORT w;                       // the smaller of the two axis radii
     USHORT d;                       // the larger of the two axis radii
-    LONG a;                         // direction of the other cylinder relative to the facing
+    LONG a;                         // ratan2 angle to the other cylinder less Cdir_y
     SHORT ang;                      // a folded into 0-0x400
     LONG x;                         // x distance between the cylinder centres
     LONG y;                         // y distance between the centres
@@ -60,10 +60,16 @@ UCHAR Oba_ck_hit(ENEMY_WORK* pEm1, ENEMY_WORK* pEm2)
     radius2 = pAt2->W;
     pPos1 = pEm1->pAt_pos;
     pPos2 = pEm2->pAt_pos;
+    // a radius that depends on the direction, for a cylinder whose two radii differ. a is the
+    // ratan2 angle to the other centre less Cdir_y, and ang is a folded into the first quarter
+    // turn: 0 is meant to be the work's x axis and 0x400 its z axis. ratan2(z, x) turns from +x
+    // toward +z, but headings turn from +x toward -z, so ang is the true angle only when the work
+    // faces along x or z. The radius goes from W at 0 to D at 0x400 (rsin and rcos give 4096
+    // for 1.0): the first formula serves when W is the smaller, the second when D is
     if (pAt1->W != pAt1->D)
     {
-        a = ratan2((pPos2->z + pEm2->Pos_z) - (pPos1->z + pEm1->Pos_z),
-                   (pPos2->x + pEm2->Pos_x) - (pPos1->x + pEm1->Pos_x))
+        a = ratan2((pPos2->Atw_z + pEm2->Pos_z) - (pPos1->Atw_z + pEm1->Pos_z),
+                   (pPos2->Atw_x + pEm2->Pos_x) - (pPos1->Atw_x + pEm1->Pos_x))
             - (USHORT)pEm1->Cdir_y;
         ang = a & 0xFFF;
         if ((a & 0xC00) == 0xC00)
@@ -90,8 +96,8 @@ UCHAR Oba_ck_hit(ENEMY_WORK* pEm1, ENEMY_WORK* pEm2)
     }
     if (pAt2->W != pAt2->D)
     {
-        a = ratan2((pPos1->z + pEm1->Pos_z) - (pPos2->z + pEm2->Pos_z),
-                   (pPos1->x + pEm1->Pos_x) - (pPos2->x + pEm2->Pos_x))
+        a = ratan2((pPos1->Atw_z + pEm1->Pos_z) - (pPos2->Atw_z + pEm2->Pos_z),
+                   (pPos1->Atw_x + pEm1->Pos_x) - (pPos2->Atw_x + pEm2->Pos_x))
             - (USHORT)pEm2->Cdir_y;
         ang = a & 0xFFF;
         if ((a & 0xC00) == 0xC00)
@@ -117,11 +123,13 @@ UCHAR Oba_ck_hit(ENEMY_WORK* pEm1, ENEMY_WORK* pEm2)
         }
     }
 
+    // overlap test: first each axis alone ((ULONG)(x + r) <= r * 2 is |x| <= r with one
+    // comparison), then the horizontal distance, then the heights
     r = radius1 + radius2;
-    x = (pPos2->x + pEm2->Pos_x) - (pPos1->x + pEm1->Pos_x);
+    x = (pPos2->Atw_x + pEm2->Pos_x) - (pPos1->Atw_x + pEm1->Pos_x);
     if ((ULONG)(x + r) <= (ULONG)(r * 2))
     {
-        z = (pPos2->z + pEm2->Pos_z) - (pPos1->z + pEm1->Pos_z);
+        z = (pPos2->Atw_z + pEm2->Pos_z) - (pPos1->Atw_z + pEm1->Pos_z);
         if ((ULONG)(z + r) <= (ULONG)(r * 2))
         {
             dist = SquareRoot0(x * x + z * z);
@@ -129,15 +137,19 @@ UCHAR Oba_ck_hit(ENEMY_WORK* pEm1, ENEMY_WORK* pEm2)
             if (r > 0)
             {
                 y = (pPos2->y + pEm2->Pos_y) - (pPos1->y + pEm1->Pos_y);
-                h = pAt2->H + pAt1->H;
+                h = pAt2->At_h + pAt1->At_h;
                 if (-h < y && y < h)
                 {
+                    // the push is the overlap r along the line from pEm1's centre to pEm2's; the 1
+                    // added to dist keeps the division safe when the centres coincide
                     dist++;
                     hosei_x = x * r / dist;
                     y = (pEm2->Old_y + pPos2->y) - (pPos1->y + pEm1->Pos_y);
                     hosei_z = z * r / dist;
 
-                    // no vertical overlap with pEm2 at its height of the last frame: push back the way it came
+                    // no vertical overlap with pEm2 at its height of the last frame: push back the
+                    // way it came. On an axis pEm2 has crossed, the normal push p is replaced by
+                    // one in the opposite direction, of size 2 * radius1 less the size of p
                     if (y <= -h || h <= y)
                     {
                         SHORT old_x = pEm2->Old_x;  // pEm2's x of the last frame
@@ -209,9 +221,9 @@ VOID Oba_set_ofs(ENEMY_WORK* pEm)
     ATsvec.vx = pAt->Ofs_x;
     ATsvec.vz = pAt->Ofs_z;
     ApplyMatrix(&ATmp_m, &ATsvec, &ATvec);
-    pPos->x = ATvec.vx;
+    pPos->Atw_x = ATvec.vx;
     pPos->y = pAt->Ofs_y;
-    pPos->z = ATvec.vz;
+    pPos->Atw_z = ATvec.vz;
     pEm->At_hit_flg = 0;
 }
 
@@ -248,7 +260,7 @@ ULONG Oba_ck_at(ENEMY_WORK* pEm, VECTOR* pV, USHORT R)
     USHORT w;                       // the smaller of the two axis radii
     USHORT d;                       // the larger of the two axis radii
     USHORT radius;                  // the work's radius toward the point
-    LONG a;                         // direction of the point relative to the facing
+    LONG a;                         // ratan2 angle to the point less Cdir_y
     SHORT ang;                      // a folded into 0-0x400
     LONG x;                         // x distance from the cylinder centre to the point
     LONG y;                         // y distance from the centre to the point
@@ -260,9 +272,10 @@ ULONG Oba_ck_at(ENEMY_WORK* pEm, VECTOR* pV, USHORT R)
     pAt = pEm->pAt_size;
     pPos = pEm->pAt_pos;
     radius = pAt->W;
+    // the radius toward the point, found as in Oba_ck_hit
     if (pAt->W != pAt->D)
     {
-        a = ratan2(pV->vz - (pPos->z + pEm->Pos_z), pV->vx - (pPos->x + pEm->Pos_x))
+        a = ratan2(pV->vz - (pPos->Atw_z + pEm->Pos_z), pV->vx - (pPos->Atw_x + pEm->Pos_x))
             - (USHORT)pEm->Cdir_y;
         ang = a & 0xFFF;
         if ((a & 0xC00) == 0xC00)
@@ -289,16 +302,16 @@ ULONG Oba_ck_at(ENEMY_WORK* pEm, VECTOR* pV, USHORT R)
     }
 
     r = radius + R;
-    x = pV->vx - (pPos->x + pEm->Pos_x);
+    x = pV->vx - (pPos->Atw_x + pEm->Pos_x);
     if ((ULONG)(x + r) <= (ULONG)(r * 2))
     {
-        z = pV->vz - (pPos->z + pEm->Pos_z);
+        z = pV->vz - (pPos->Atw_z + pEm->Pos_z);
         if ((ULONG)(z + r) <= (ULONG)(r * 2))
         {
             r -= SquareRoot0(x * x + z * z);
             if (r > 0)
             {
-                h = R + pAt->H;
+                h = R + pAt->At_h;
                 y = pV->vy - (pPos->y + pEm->Pos_y);
                 if (-h < y && y < h)
                 {

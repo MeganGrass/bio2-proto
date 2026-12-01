@@ -41,10 +41,11 @@
 GLOBAL G;                   // global work area
 GAME Game;                  // game state
 MAIN_WORK Main;             // main work area
+UCHAR Main_unk_a0[0xAC];    // unknown; no code names it
 
-LONG Door_time_ctr = 0;     // frames the last room change took to load
+LONG Door_time_ctr = 0;     // vertical blanks the last room change took to load
 LONG Door_time_disp = 0;    // frames left to show Door_time_ctr
-LONG Pollhost_flg = 0;      // non-zero: main runs trap(0x400) every frame
+LONG Pollhost_flg = 0;      // non-zero: main runs trap(0x400) every frame; nothing sets it
 
 static DR_MODE Curtain_Dm[2];   // draw mode of the curtain strips, per display buffer
 
@@ -87,6 +88,7 @@ VOID main(VOID)
         ClearOTagR(G.Ot2[G.Cbuf_id], 0x10);
         Pad_set();
 
+        // soft reset
         if ((G.Padd1 & (PAD_L1 | PAD_R1 | PAD_SELECT | PAD_START)) == (PAD_L1 | PAD_R1 | PAD_SELECT | PAD_START))
         {
             RECT rect = { 0, 0, 320, 480 };  // the whole of both display buffers
@@ -102,7 +104,7 @@ VOID main(VOID)
             ClearOTagR(G.Ot0[G.Cbuf_id], 8);
             ClearOTagR(G.Ot1[G.Cbuf_id], 0x400);
             ClearOTagR(G.Ot2[G.Cbuf_id], 0x10);
-            Task_lexecute(0, 0);
+            Task_lexecute(0, 0);    // overlay task 0, the title, in slot 0
             continue;
         }
 
@@ -117,6 +119,7 @@ VOID main(VOID)
             {
                 VSync(0);
 
+                // R2 held: Step_ctr goes round 1 to 8, and the pass goes on when it is 1
                 if (G.Padd1 & PAD_R2)
                 {
                     Step_ctr = (Step_ctr & 7) + 1;
@@ -139,6 +142,11 @@ VOID main(VOID)
 
         if (G.System_flg & SYS_FADE_OUT)
         {
+            // no buffer swap: the display shows the buffer last drawn and the ordering table goes
+            // into that same buffer, so what each pass draws builds up. That holds when the last
+            // Swap_Cbuff swapped (it did not take its Bg_draw path). With the subtractive rate
+            // that Game_loop's fade in leaves in fade 0, the picture darkens in steps of 0x10.
+            // While this branch runs, the level of fade 0 is only a count of the passes left
             if (Fade_status(0))
             {
                 DrawSync(0);
@@ -184,9 +192,11 @@ VOID Init_system(VOID)
     Card_event_set();
     SetDefDrawEnv(&Main.Draw[0], 0, 0, 320, 240);
     SetDefDrawEnv(&Main.Draw[1], 0, 240, 320, 240);
+    // two buffers, at y 0 and 240 of VRAM: while one is drawn into, the other is displayed
     SetDefDispEnv(&Main.Disp[0], 0, 240, 320, 240);
     SetDefDispEnv(&Main.Disp[1], 0, 0, 320, 240);
-    Main.Draw[0].dfe = Main.Draw[1].dfe = 1;
+    Main.Draw[0].dfe = Main.Draw[1].dfe = 1;    // allow drawing into the displayed area
+    // semi-transparency rate 2: the curtain strips are subtracted from the picture
     SetDrawMode(&Curtain_Dm[0], 0, 0, getTPage(1, 2, 0, 0), 0);
     SetDrawMode(&Curtain_Dm[1], 0, 0, getTPage(1, 2, 0, 0), 0);
     Moji_init();
@@ -219,6 +229,7 @@ VOID Init_main(VOID)
             setRGB0(&Main.Fade[i].T[j], 0, 0, 0);
         }
 
+        // rate 1, green and blue (mask 3); each fade starts off
         Fade_set((UCHAR)i | 0x100, 0x100, 3, 0);
         Fade_off(i);
     }
@@ -233,10 +244,10 @@ VOID Init_main(VOID)
     }
 
     Cd_read(TEX_TIM, RDTFile, 1, "TEX TIM");
-    *(USHORT*)&G.Ctpage = 0x1B;
+    *(USHORT*)&G.Ctpage = 0x1B;    // Ctpage = texture page 27, Cclut = CLUT row 0
     Mapping_tim((ULONG*)RDTFile);
     Cd_read(ST_00_TIM, RDTFile, 0);
-    *(USHORT*)&G.Ctpage = 0x41A;
+    *(USHORT*)&G.Ctpage = 0x41A;    // texture page 26, CLUT row 4
     Mapping_tim((ULONG*)RDTFile);
     Trans_work_init();
     Line_work_init();
@@ -257,6 +268,8 @@ VOID Swap_Cbuff(VOID)
 
     if (Door_time_disp)
     {
+        // seconds, then the tenth: hundredths of a second plus 5, over 10. From 95 hundredths on
+        // this prints 10 and the seconds are not carried
         Print8(0xE000F0, 0, "Door:%2d.", (ULONG)Door_time_ctr / 60);
         Print8(0xE00130, 0, "%d", (((ULONG)Door_time_ctr * 10 / 6) % 100 + 5) / 10);
         Door_time_disp--;
@@ -272,10 +285,11 @@ VOID Swap_Cbuff(VOID)
         Main.Bg_chg_flg = 1;
     }
 
-    if (Main.Bg_mode == 0)
+    if (Main.Bg_mode == BG_MODE_PICTURE)
     {
         if (Main.Bg_chg_flg && !(G.System_flg & SYS_BG_DRAW_HOLD))
         {
+            // this pass's ordering tables are not drawn and the buffers are not swapped
             Bg_draw();
             goto end;
         }
@@ -284,6 +298,7 @@ VOID Swap_Cbuff(VOID)
     }
 
     Main.Disp[G.Cbuf_id].isrgb24 = 0;
+    // reverse ordering tables are drawn from their last entry down: Ot2, then Ot1, then Ot0 on top
     DrawOTag(&G.Ot2[G.Cbuf_id][15]);
     DrawOTag(&G.Ot1[G.Cbuf_id][0x3FF]);
     DrawOTag(&G.Ot0[G.Cbuf_id][7]);
@@ -327,6 +342,7 @@ VOID Fade_adjust(ULONG No, ULONG Kido, ULONG Rgb, RECT* Rect)
 
     if (pF->Add)
     {
+        // a rising fade starts at 0, a falling one at the full level
         pF->Kido = (pF->Add <= 0) ? 0x7FFF : 0;
     }
     else
@@ -335,6 +351,7 @@ VOID Fade_adjust(ULONG No, ULONG Kido, ULONG Rgb, RECT* Rect)
 
         if (Rect)
         {
+            // x and y, then w and h, each pair as one word
             *(ULONG*)&pF->T[0].x0 = *(ULONG*)&Rect->x;
             *(ULONG*)&pF->T[1].x0 = *(ULONG*)&Rect->x;
             *(ULONG*)&pF->T[0].w = *(ULONG*)&Rect->w;
@@ -363,7 +380,7 @@ VOID Fade_set(USHORT A0, SHORT Add, ULONG Mask, ULONG Pri)
     pF->Mask_r = (Mask & FADE_MASK_RED) ? 0xFF : 0;
     pF->Mask_g = (Mask & FADE_MASK_GREEN) ? 0xFF : 0;
     pF->Mask_b = (Mask & FADE_MASK_BLUE) ? 0xFF : 0;
-    SetDrawMode(&pF->Dr_mode[0], 1, 0, pF->Hrate << 5, 0);
+    SetDrawMode(&pF->Dr_mode[0], 1, 0, pF->Hrate << 5, 0);    // the rate is texture page bits 5-6
     SetDrawMode(&pF->Dr_mode[1], 1, 0, pF->Hrate << 5, 0);
 }
 
@@ -383,7 +400,7 @@ VOID System_trans(VOID)
             pF->T[G.Cbuf_id].b0 = mask & pF->Mask_b;
             pF->Kido += pF->Add;
 
-            if (i < 2)
+            if (i < 2)    // the last one, fade 3
             {
                 AddPrim(&G.Ot2[G.Cbuf_id][pF->Pri], &pF->T[G.Cbuf_id]);
                 AddPrim(&G.Ot2[G.Cbuf_id][pF->Pri], &pF->Dr_mode[G.Cbuf_id]);
@@ -448,15 +465,18 @@ VOID Bg_draw(VOID)
         }
         else
         {
-            Cd_rd_ctrl.Type = 2;
-            Cd_rd_ctrl.Size = pBsize[G.SaveData.Room_no][G.SaveData.Cut_no];
-            Cd_rd_ctrl.File_no = Rdt_tbl[G.SaveData.Stage_no][G.SaveData.Room_no] - 1;
-            Cd_rd_ctrl.Sector = (floc[Cd_rd_ctrl.File_no].sec_high << 16) + floc[Cd_rd_ctrl.File_no].sector
+            Cd_rd_ctrl.Check_sum_flg = 2;
+            Cd_rd_ctrl.Fsize = pBsize[G.SaveData.Room_no][G.SaveData.Cut_no];
+            Cd_rd_ctrl.Fno = Rdt_tbl[G.SaveData.Stage_no][G.SaveData.Room_no] - 1;
+            Cd_rd_ctrl.Fsector = (floc[Cd_rd_ctrl.Fno].sec_high << 16) + floc[Cd_rd_ctrl.Fno].sector
                                 + G.SaveData.Cut_no * 32;
             Cd_read_adr(BG_BS_BUF, 0, "BS");
-            Cd_rd_ctrl.Type = 0;
+            Cd_rd_ctrl.Check_sum_flg = 0;
         }
 
+        // when the data's last word is not 0, it holds a compressed TIM, at the offset that the
+        // word before gives. Desld takes it through the scratchpad 0x400 bytes at a time. The TIM
+        // goes to texture page 21 and CLUT row 0, which the priority sprites use (Psp_trans)
         if (*(LONG*)(BG_BS_BUF + pBsize[G.SaveData.Room_no][G.SaveData.Cut_no] - 4))
         {
             Desld_init(BG_TIM_BUF);
@@ -477,21 +497,23 @@ VOID Bg_draw(VOID)
 
     Rect.y = (G.Cbuf_id != 0) ? 240 : 0;
     Mdec_decode_load(&Rect, BG_BS_BUF, BG_DCT_IN_BUF, BG_IMG_BUF, 0);
+    // read the picture back: BG_IMG_BUF is TIMFile, from which Bg_image_load redraws it
     StoreImage(&Rect, BG_IMG_BUF);
-    SetGeomScreen(G.pRoom->pRcut[G.SaveData.Cut_no].ViewR >> 7);
+    SetGeomScreen(G.pRoom->pRcut[G.SaveData.Cut_no].ViewR >> 7);    // ViewR is distance * 128
     Set_view(&G.pRoom->pRcut[G.SaveData.Cut_no]);
     Main.Bg_chg_flg = 0;
 }
 
 VOID Init_global(VOID)
 {
-    UCHAR unused[16];               // unused; reserves stack space
+    UCHAR unused[16];               // unused
 
+    // these three are in SaveData, which the second Memclr below clears again
     G.SaveData.Cut_no_old = -1;
     G.SaveData.Room_no_old = -1;
     G.SaveData.Key_idx = 0;
-    Memclr(&G.System_flg, 7);
-    Memclr(&G.nSce_aot, 0x98E);
+    Memclr(&G.System_flg, 7);    // 7 words: System_flg to Room_player_flg
+    Memclr(&G.nSce_aot, 0x98E);    // 0x98E words: from nSce_aot to the end of G
     DbgMenu_wk.Menu_flg = 0;
     DbgMenu_wk.Menu_no = 0;
     DbgMenu_wk.J_stage = 0;

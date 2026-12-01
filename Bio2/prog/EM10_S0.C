@@ -63,7 +63,7 @@ static UCHAR Em13_walk_tbl[8] =
     5     // 7 //
 };
 
-// move types by Sc_id & 0xF
+// move types by the work's Type & 0xF
 static CODE_PTR Em13_move_tbl[13] =
 {
     &Em13_Move_type00,    // 0 //
@@ -80,6 +80,10 @@ static CODE_PTR Em13_move_tbl[13] =
     &Em13_Move_type0b,    // 11 //
     &Em13_Move_type0c     // 12 //
 };
+
+// The tables of move types 0 and 2 stop short of Routine_1 0x13 (move type 2's branch table after 13),
+// which the shared Em10_mv02 and Em10_dm00 can set for Turn_no 2. Routine_1 is not checked against a
+// table's size
 
 // Em13_Move_type00: branch routines by Routine_1
 static CODE_PTR Em13_br_tbl00[17] =
@@ -209,7 +213,8 @@ static CODE_PTR Em13_br_tbl0c[1] = { &Em10_mv00_br_type0c };
 // Em13_Move_type0c: move routines by Routine_1
 static CODE_PTR Em13_mv_tbl0c[1] = { &Em10_mv00_type0c };
 
-// Em13_Damage: damage routines by Routine_1 and Routine_2
+// Em13_Damage: damage routines of a standing zombie with id 0x13, by Routine_1 and Routine_2 as in
+// Em10_dm_tbl; unlike it, row 1 is empty. An entry of 0 is not guarded against
 static CODE_PTR Em13_dm_tbl[21][8] =
 {
     { 0, 0, 0, 0, 0, 0, 0, 0 },                      // 0 //
@@ -235,7 +240,8 @@ static CODE_PTR Em13_dm_tbl[21][8] =
     { 0, 0, 0, 0, 0, 0, 0, 0 }                       // 20 //
 };
 
-// Em13_Die: death routines by Routine_1 and Routine_2
+// Em13_Die: death routines of a standing zombie with id 0x13, by Routine_1 and Routine_2 as in
+// Em10_die_tbl; unlike it, row 1 has only Em10_die03. An entry of 0 is not guarded against
 static CODE_PTR Em13_die_tbl[22][8] =
 {
     { 0, 0, 0, 0, &Em10_die03, 0, 0, 0 },                                            // 0 //
@@ -285,9 +291,10 @@ static VOID Em13(VOID)
     SHORT dx;    // x offset to the player
     SHORT dz;    // z offset to the player
 
+    // the frame of Em10, step for step; see there
     if (!(G.Stop_flg & STOP_ENEMY_MOVE))
     {
-        if (!(G.pEm->Sc_id & 0x20))
+        if (!(G.pEm->Type & 0x20))
         {
             dx = G.Player.Pos_x - G.pEm->Pos_x;
             dz = G.Player.Pos_z - G.pEm->Pos_z;
@@ -300,11 +307,11 @@ static VOID Em13(VOID)
                 }
             }
             Fall_move(-10, 20);
-            Root_ck((VECTOR*)&G.Player.Pos_x, EM10_FREE(G.pEm)->Dest_area, EM10_FREE(G.pEm)->Flg & EM10_FLG_ROUTE);
-            EM10_FREE(G.pEm)->Flg &= ~EM10_FLG_ROUTE;
+            Root_ck((VECTOR*)&G.Player.Pos_x, EM10_FREE(G.pEm)->Rnd_area, EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_ROUTE);
+            EM10_FREE(G.pEm)->Etc_flg &= ~EM10_FLG_ROUTE;
             Em13_routine_0[G.pEm->Routine_0]();
             G.pEm->Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
-            if (EM10_FREE(G.pEm)->Flg & EM10_FLG_SIGHT)
+            if (EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_SIGHT)
             {
                 G.pEm->Neck_flg &= ~(NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH);
             }
@@ -323,10 +330,10 @@ static VOID Em13(VOID)
 
 static VOID Em13_Init(VOID)
 {
-    VECTOR ofs0 = { -100, -600, 0 };    // blood offset of two of the first effects
-    VECTOR ofs1 = { 0, 100, 0 };        // blood offset of the first effect
+    VECTOR ofs0 = { -100, -600, 0 };    // offset of two of the effect 8 calls
+    VECTOR ofs1 = { 0, 100, 0 };        // offset of the first effect 8 call
     PARTS_W* parts;                     // the zombie's body parts
-    INT no;                             // the set of parts that bleed
+    INT no;                             // row of Em10_blood_parts_tbl
 
     G.pEm->Routine_0 = 1;
     G.pEm->Dest_x = G.Player.Pos_x;
@@ -339,21 +346,22 @@ static VOID Em13_Init(VOID)
     G.pEm->Neck_flg = 0;
     G.pEm->Neck_no = 8;
     EM10_FREE(G.pEm)->Bite_timer = 0;
-    EM10_FREE(G.pEm)->Flg = 0;
+    EM10_FREE(G.pEm)->Etc_flg = 0;
     EM10_FREE(G.pEm)->Sca_attr = 4;
     parts = G.pEm->pSin_parts_ptr;
+    // how Rot_neck_em turns the head, part 8: turn per frame and largest turn, about y and z
     parts[8].Free.Neck.Add_dir_y = 96;
     parts[8].Free.Neck.Add_dir_z = 48;
     parts[8].Free.Neck.L_rot_y = 912;
     parts[8].Free.Neck.N_rot_y = 0;
     parts[8].Free.Neck.N_rot_z = 0;
     parts[8].Free.Neck.L_rot_z = 312;
-    if (G.Status_flg & 1)
+    if (G.Status_flg & STAT_EM10_LIE_BLOOD)
     {
-        EM10_FREE(G.pEm)->Flg |= EM10_FLG_LIE;
+        EM10_FREE(G.pEm)->Etc_flg |= EM10_FLG_LIE;
         no = Rnd() & 1;
-        EM10_FREE(G.pEm)->Flg |= no * EM10_FLG_BLOOD_SET;
-        EM10_FREE(G.pEm)->Rise_timer = (UCHAR)Rnd() + 600 + (UCHAR)Rnd();
+        EM10_FREE(G.pEm)->Etc_flg |= no * EM10_FLG_BLOOD_SET;
+        EM10_FREE(G.pEm)->Rise_timer = (UCHAR)Rnd() + 600 + (UCHAR)Rnd();    // 600 to 1110 frames
         Esp_call(0x8031800, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[Em10_blood_parts_tbl[no][0]].Workm, &ofs1);
         Esp_call(0x8032000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[Em10_blood_parts_tbl[no][1]].Workm, &ofs0);
         Esp_call(0x8031000, G.pEm->Cdir_y, &G.pEm->pSin_parts_ptr[Em10_blood_parts_tbl[no][2]].Workm,
@@ -369,17 +377,19 @@ static VOID Em13_Init(VOID)
                  &Em10_zero_ofs);
     }
     Kage_work_set(0, 0, 600, 700, &G.pEm->Kage, 0x808080);
-    if (G.pEm->Sc_id & EM10_SC_DOWN)
+    // the down starts of Em10_Init, here with 0x14 in place of get-up motion 0x13. A standing
+    // zombie gets no first motion here
+    if (G.pEm->Type & EM10_SC_DOWN)
     {
-        if ((G.pEm->Sc_id & 0xF) == 4 || (G.pEm->Sc_id & 0xF) == 7 || (G.pEm->Sc_id & 0xF) == 9)
+        if ((G.pEm->Type & 0xF) == 4 || (G.pEm->Type & 0xF) == 7 || (G.pEm->Type & 0xF) == 9)
         {
             G.pEm->Move_no = 0xC;
         }
-        if ((G.pEm->Sc_id & 0xF) == 5 || (G.pEm->Sc_id & 0xF) == 8 || (G.pEm->Sc_id & 0xF) == 10)
+        if ((G.pEm->Type & 0xF) == 5 || (G.pEm->Type & 0xF) == 8 || (G.pEm->Type & 0xF) == 10)
         {
             G.pEm->Move_no = 0xE;
         }
-        if ((G.pEm->Sc_id & 0xF) == 1 || (G.pEm->Sc_id & 0xF) == 3)
+        if ((G.pEm->Type & 0xF) == 1 || (G.pEm->Type & 0xF) == 3)
         {
             G.pEm->Move_no = 0xC;
             G.pEm->Routine_1 = 5;
@@ -387,32 +397,35 @@ static VOID Em13_Init(VOID)
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 0;
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
-        if ((G.pEm->Sc_id & 0xF) == 4 || (G.pEm->Sc_id & 0xF) == 7 || (G.pEm->Sc_id & 0xF) == 9)
+        if ((G.pEm->Type & 0xF) == 4 || (G.pEm->Type & 0xF) == 7 || (G.pEm->Type & 0xF) == 9)
         {
             G.pEm->Move_no = 0x12;
         }
-        if ((G.pEm->Sc_id & 0xF) == 5 || (G.pEm->Sc_id & 0xF) == 8 || (G.pEm->Sc_id & 0xF) == 10)
+        if ((G.pEm->Type & 0xF) == 5 || (G.pEm->Type & 0xF) == 8 || (G.pEm->Type & 0xF) == 10)
         {
             G.pEm->Move_no = 0x14;
         }
     }
-    if (G.pEm->Sc_id == 6)
+    if (G.pEm->Type == 6)
     {
         G.pEm->Move_no = 0x27;
+        // Routine_0 0, Routine_1 0xC, Routine_2 2: with Routine_0 0 this routine runs once more,
+        // then with Type 0
         *(ULONG*)&G.pEm->Routine_0 = 0x20C00;
         G.pEm->Move_cnt = 0;
         G.pEm->Hokan_flg = 0;
         Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x200);
-        G.pEm->Sc_id = 0;
+        G.pEm->Type = 0;
     }
 }
 
 static VOID Em13_Move(VOID)
 {
-    UCHAR no;       // the set of parts that bleed; never set here
+    UCHAR no;       // row of Em10_blood_parts_tbl; never set here
     UCHAR sight;    // result of the sight check
 
-    if ((EM10_FREE(G.pEm)->Flg & EM10_FLG_LIE) && !(G.pEm->Be_flg & 0x1000))
+    // as Em10_Move; see there for the countdown and the Be_flg bits
+    if ((EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_LIE) && !(G.pEm->Be_flg & 0x1000))
     {
         EM10_FREE(G.pEm)->Rise_timer--;
         if (EM10_FREE(G.pEm)->Rise_timer == 300)
@@ -430,7 +443,7 @@ static VOID Em13_Move(VOID)
         {
             *(ULONG*)&G.pEm->Routine_0 = 0x1503;
             G.pEm->Move_no = 0xB;
-            if (G.pEm->Sc_id & EM10_SC_DOWN)
+            if (G.pEm->Type & EM10_SC_DOWN)
             {
                 G.pEm->Move_no = 0x1F;
             }
@@ -440,24 +453,25 @@ static VOID Em13_Move(VOID)
     sight = Sight_ck_pl();
     if (!(sight >> 1))
     {
-        EM10_FREE(G.pEm)->Flg &= ~EM10_FLG_SIGHT;
-        EM10_FREE(G.pEm)->Flg |= sight << 4;
+        EM10_FREE(G.pEm)->Etc_flg &= ~EM10_FLG_SIGHT;
+        EM10_FREE(G.pEm)->Etc_flg |= sight << 4;
     }
-    if (!(G.pEm->Sc_id & EM10_SC_DOWN))
+    if (!(G.pEm->Type & EM10_SC_DOWN))
     {
         G.pEm->Be_flg &= 0x1FFFFFFF;
         G.pEm->Be_flg |= 0x40000000;
     }
     Em_atk_flg_set(3000);
-    if (G.pEm->Sc_id & EM10_SC_DOWN)
+    if (G.pEm->Type & EM10_SC_DOWN)
     {
         G.pEm->Be_flg &= 0xBFFFFFFF;
     }
-    Em13_move_tbl[G.pEm->Sc_id & 0xF]();
+    Em13_move_tbl[G.pEm->Type & 0xF]();
 }
 
 static VOID Em13_Move_type00(VOID)
 {
+    // falling (bit 15) with a fall time of 1 (bits 0-12), whatever the number of floors (bits 13-14)
     if ((G.pEm->Down_cnt & 0x9FFF) == 0x8001)
     {
         G.pEm->Routine_1 = 9;
@@ -529,6 +543,7 @@ static VOID Em13_mv0a(VOID)
 {
     SHORT turn;    // turn toward the side hit
 
+    // the steps of Em10_mv0a; see there
     switch (G.pEm->Routine_2)
     {
     case 0:
@@ -592,18 +607,19 @@ static VOID Em13_mv00_type01(VOID)
     }
     Goto00_xz(G.pEm->Dest_x, G.pEm->Dest_z, 0x10);
     Joint_move(G.pEm->pSub0_kan_t_ptr, G.pEm->pSub0_seq_t_ptr, 0, 0x100);
+    // sequence bit 13 picks the hand that is held in place, as in Em10_mv00_type01
     if (!G.pEm->Hokan_flg)
     {
         if (*G.pEm->pNow_seq & 0x2000)
         {
-            if (!(EM10_FREE(G.pEm)->Flg & EM10_FLG_HAND1_FREE))
+            if (!(EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_HAND1_FREE))
             {
                 Em13_Hand_set(0, 1);
             }
         }
         else
         {
-            if (!(EM10_FREE(G.pEm)->Flg & EM10_FLG_HAND0_FREE))
+            if (!(EM10_FREE(G.pEm)->Etc_flg & EM10_FLG_HAND0_FREE))
             {
                 Em13_Hand_set(0, 0);
             }
@@ -613,7 +629,7 @@ static VOID Em13_mv00_type01(VOID)
 
 static VOID Em13_Damage(VOID)
 {
-    if (G.pEm->Sc_id & EM10_SC_DOWN)
+    if (G.pEm->Type & EM10_SC_DOWN)
     {
         if (G.pEm->Routine_1 != 2)
         {
@@ -632,7 +648,7 @@ static VOID Em13_Damage(VOID)
 
 static VOID Em13_Die(VOID)
 {
-    if (G.pEm->Sc_id & EM10_SC_DOWN)
+    if (G.pEm->Type & EM10_SC_DOWN)
     {
         Em10_die_down();
     }
@@ -648,6 +664,7 @@ static VOID Em13_Hand_set(ULONG Mode, ULONG Hand_no)
     PARTS_W* parts;    // the zombie's body parts, then the hand
 
     parts = G.pEm->pSin_parts_ptr;
+    // as Em10_Foot_set, along the chain work, root, part 7 and the three parts of the arm
     CompM((MATRIX*)&G.pEm->M, &parts[0].M, &m);
     CompM(&m, &parts[7].M, &m);
     parts = &parts[11 + 3 * Hand_no];

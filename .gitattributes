@@ -1,12 +1,12 @@
-# Line-ending policy for this repo. Most source here is tracked as LF regardless of
-# any contributor's local core.autocrlf -- see memory/project docs: the build toolchain
-# (classic DOS-era compilers/linkers) and the project's own formatting spec expect LF,
-# spaces, UTF-8 without BOM. The handful of Visual Studio project files below are the
-# only exception, since VS itself always re-saves them as CRLF.
+# Line-ending policy for this project under git: text files are checked out with LF, whatever a
+# contributor's core.autocrlf says (the project's sources are LF, UTF-8 without BOM). The exceptions
+# are the files that have an eol=crlf rule below: the Visual Studio project and solution files, and
+# the link script makefile.link.
 
 * text=auto eol=lf
 
-# game source and tools (both letter cases, since this project's filenames are ALL CAPS)
+# game source and tools (both letter cases: the names of the sources under Bio2 are upper case,
+# those of most files under tools lower case)
 *.c text eol=lf
 *.C text eol=lf
 *.h text eol=lf
@@ -18,14 +18,15 @@
 *.txt text eol=lf
 makefile text eol=lf
 
-# Visual Studio project/solution files: left as the CRLF Visual Studio itself writes
+# Visual Studio project and solution files: CRLF, as Visual Studio writes them
 *.vcxproj text eol=crlf
 *.filters text eol=crlf
 *.slnx text eol=crlf
 *.sln text eol=crlf
+# the linker script
 makefile.link text eol=crlf
 
-# binary build artifacts -- never touched for line endings
+# programs, objects and libraries: binary, never converted
 *.exe binary
 *.OBJ binary
 *.obj binary

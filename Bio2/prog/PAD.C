@@ -15,7 +15,11 @@
 #include "DEF\FLAG.H"
 #include "DEF\CONTROLLER.H"
 
-// button masks of the 16 game keys, configuration 0
+// Key_type0 to Key_type2: entry n holds the pad buttons (PAD_*, CONTROLLER.H) that set game key bit
+// n (KEY_*): 0-3 up, right, down, left; 4-5 aim up and down; 6 fire while aiming; 7 inspect; 8 aim;
+// 9 run; 10-11 no KEY_ name; 12-13 previous and next; 14 confirm; 15 cancel
+
+// button masks of the 16 game keys, configuration 0: Square fires, inspects and confirms
 USHORT Key_type0[16] =
 {
     0x1000,    // 0 //
@@ -36,7 +40,7 @@ USHORT Key_type0[16] =
     0x0040     // 15 //
 };
 
-// button masks of the 16 game keys, configuration 1
+// button masks of the 16 game keys, configuration 1: as 0, with Circle in place of Square
 USHORT Key_type1[16] =
 {
     0x1000,    // 0 //
@@ -57,7 +61,8 @@ USHORT Key_type1[16] =
     0x0040     // 15 //
 };
 
-// button masks of the 16 game keys, configuration 2
+// button masks of the 16 game keys, configuration 2: as 1, but keys 1 and 3 (right, left) are on R1
+// and L1 and key 8 (aim) is on R2
 USHORT Key_type2[16] =
 {
     0x1000,    // 0 //
@@ -94,11 +99,13 @@ VOID Pad_set(VOID)
 {
     UCHAR Cnt;                      // game-key number, counted down from 15
 
+    // Padd_trg and Key_old hold the last call's state until the new presses are worked out below
     G.Padd_trg = G.Padd;
     G.Padd = PadRead(0);
     G.Key_old = G.Key;
     G.Key = 0;
 
+    // game key bit Cnt is set while any button of its mask is held
     Cnt = 16;
     while (Cnt)
     {
@@ -114,6 +121,7 @@ VOID Pad_set(VOID)
         G.Key &= (KEY_PREV | KEY_NEXT | KEY_CONFIRM | KEY_CANCEL);
     }
 
+    // newly pressed: changed since the last call, and now down
     G.Padd_trg = (G.Padd_trg ^ G.Padd) & G.Padd;
     G.Key_trg = (G.Key_old ^ G.Key) & G.Key;
     G.Padd1 = G.Padd;
@@ -121,6 +129,8 @@ VOID Pad_set(VOID)
     G.Padd1_trg = G.Padd_trg;
     G.Padd2_trg = G.Padd_trg >> 16;
 
+    // auto-repeat: a new press loads the first wait; each time the countdown is found at 0, it is
+    // reloaded with the repeat interval. Both ways set SYS_PAD_REPEAT for this frame
     if (G.Padd_trg & Main.Pad_rmask)
     {
         Key_wait = Main.Pad_wait_time;

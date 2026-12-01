@@ -17,15 +17,15 @@
 // the sprite and polygon packet buffers
 struct tagTRANS_WORK
 {
-    SPRT Sprt[2][128];              // text sprites, per display buffer
-    SPRT_8 Sprt_8[2][128];          // 8x8 sprites, per display buffer
-    SPRT_16 Sprt_16[2][128];        // 16x16 sprites, per display buffer
-    POLY_FT4 Poly_ft4[2][1024];     // textured quads, per display buffer
-    SPRT* pSprt;                    // next free text sprite
-    SPRT_8* pSprt_8;                // next free 8x8 sprite
-    SPRT_16* pSprt_16;              // next free 16x16 sprite
-    POLY_FT4* pPoly_ft4;            // next free textured quad
-    UCHAR Id;                       // buffer of the last text pass
+    SPRT Prim_sprt[2][128];          // text sprites, per display buffer
+    SPRT_8 Prim_sprt_8[2][128];      // 8x8 sprites, per display buffer
+    SPRT_16 Sprt_16[2][128];         // 16x16 sprites, per display buffer; nothing queues one
+    POLY_FT4 Prim_poly_ft4[2][1024]; // textured quads, per display buffer
+    SPRT* pSprt_keep;                // next free text sprite
+    SPRT_8* pSprt_8_keep;            // next free 8x8 sprite
+    SPRT_16* pSprt_16;               // next free 16x16 sprite
+    POLY_FT4* pPoly_ft4_keep;        // next free textured quad
+    UCHAR Id;                        // buffer of the last text pass
 };
 
 // globals
@@ -38,7 +38,8 @@ extern TRANS_WORK Trans;    // the packet buffers
 // prototypes
 
 /*
-    when the display buffer has changed since the last text pass, draws the effects
+    the effect pass of a frame, called by the game loop and the map screen.
+    When the display buffer has changed since the last text pass, draws the effects
     and records the largest numbers of 16x16 sprites and textured quads queued.
     On every call, then points their write pointers at the packets of the buffer
     that G.Cbuf_id does not select
@@ -62,9 +63,11 @@ VOID Eff_sprt_trans(VOID);
 
 /*
     projects an effect's position with the matrices in the GTE and builds the
-    nSpr + 1 sprites of one animation step as POLY_FT4 packets around it, linked
-    into pOt by depth; nothing is built when the depth is below 4. Be_flg bit 4
-    makes them semi-transparent. Returns the next free packet
+    nSpr + 1 sprites of one animation step as POLY_FT4 packets from pP on, each
+    placed around that point by its group entry and scaled by depth, all linked
+    into the entry of pOt for that depth; nothing is built when the depth is
+    below 4. Be_flg bit 4 makes them semi-transparent. Projection is the cut's
+    projection distance. Returns the next free packet
  */
 POLY_FT4* Esp_trans_main(POLY_FT4* pP, ESP_WORK* pEff, ESP_ANM* pAnm, ULONG nSpr, LONG Projection, ULONG* pOt);
 
@@ -76,19 +79,21 @@ VOID Trans_work_init(VOID);
 
 /*
     decodes a w by h picture from the bit stream bs into img, through the buffer
-    vlc
+    vlc, and waits for it. mode is 0 for 16-bit pixels, non-zero for 24-bit.
+    No caller
  */
 VOID Mdec_decode(ULONG* bs, ULONG* vlc, ULONG* img, INT w, INT h, INT mode);
 
 /*
-    decodes a picture one vertical slice at a time and loads each slice into VRAM
-    at rect
+    decodes a picture one 16-pixel-wide vertical slice at a time into img and
+    loads each slice into VRAM, left to right from rect. rect->w is the width
+    in pixels; mode is 0 for 16-bit pixels, non-zero for 24-bit
  */
 VOID Mdec_decode_load(RECT* rect, ULONG* bs, ULONG* vlc, ULONG* img, INT mode);
 
 /*
     loads an already decoded picture, stored as one vertical slice after
-    another, into VRAM at rect
+    another, into VRAM at rect; rect and mode as for Mdec_decode_load. No caller
  */
 VOID Mdec_slice_load(RECT* rect, ULONG* img, INT mode);
 

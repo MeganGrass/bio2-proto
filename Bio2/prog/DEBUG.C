@@ -20,10 +20,14 @@
 
 // globals without an initialiser
 DMENU_WORK DbgMenu_wk;      // debug menu work
+UCHAR Debug_unk_p9[4];      // unknown; no code names it
+UCHAR Debug_unk_ap[4];      // unknown; no code names it
 
 ULONG Unknown_debug_00 = 0x01E20000;    // unused
 
-// the rooms of the six stages: the debug menu's jump list and every room's start position
+// the rooms, indexed by stage (0-5) and room number: the debug menu's jump list, and the player's
+// position when the menu jumps to a room or a new game starts. The columns are Be_flg, X, Z, nFloor
+// and Name; the names are romanised Japanese and English
 ROOM_POS Room_pos[6][49] =
 {
     // stage 1
@@ -340,13 +344,14 @@ ROOM_POS Room_pos[6][49] =
     }     // 5 //
 };
 
-static INT Dmenu_state;             // state of the open menu
+static INT Dmenu_state;             // open menu: 0 window fade in, 1 menu, 2 close, 3 page
 static ULONG Dmenu_unused0;         // unused
 static ULONG Dmenu_unused1;         // unused
 static ULONG (*Dmenu_func)(ULONG);  // page opened from the menu
 
 VOID Debug_menu(VOID)
 {
+    // Select opens the menu, or closes the open one
     if (G.Padd1_trg & PAD_SELECT)
     {
         if (DbgMenu_wk.Menu_flg == 0)
@@ -355,7 +360,7 @@ VOID Debug_menu(VOID)
             Pad_rep_set(PAD_UP | PAD_RIGHT | PAD_DOWN | PAD_LEFT, 5, 1);
             Dmenu_state = 1;
             DbgMenu_wk.J_stage = G.SaveData.Stage_no;
-            G.Stop_flg |= STOP_DEBUG_MENU;
+            G.Stop_flg |= STOP_GAME_PROCESS;
             DbgMenu_wk.J_room[DbgMenu_wk.J_stage] = G.SaveData.Room_no;
             DbgMenu_wk.Wnd_x = 0x20;
             DbgMenu_wk.Wnd_y = 0x4C;
@@ -377,6 +382,7 @@ VOID Debug_menu(VOID)
     switch (Dmenu_state)
     {
     case 0:
+        // fades the window in; nothing selects this state, since opening goes straight to 1
         Back_tile_trans();
         DbgMenu_wk.Wnd_col += 8;
 
@@ -387,6 +393,7 @@ VOID Debug_menu(VOID)
         break;
 
     case 1:
+        // negative means SYS_PAD_REPEAT (bit 31): the cursor moves on a new press and on each repeat
         if ((LONG)G.System_flg < 0)
         {
             if ((G.Padd1 & PAD_UP) && DbgMenu_wk.Menu_no != 0)
@@ -407,14 +414,15 @@ VOID Debug_menu(VOID)
 
         switch (DbgMenu_wk.Menu_no)
         {
-        case 0:
+        case 0:     // "UTILITY MENU" does nothing
             break;
 
-        case 1:
+        case 1:     // "JUMP": choose a stage and a room, Square goes there
             if ((LONG)G.System_flg < 0)
             {
                 if (G.Padd1 & PAD_RIGHT)
                 {
+                    // on to the next listed room (Be_flg not 0), wrapping after 0x30
                     do
                     {
                         DbgMenu_wk.J_room[DbgMenu_wk.J_stage]++;
@@ -428,6 +436,8 @@ VOID Debug_menu(VOID)
 
                 if (G.Padd1 & PAD_LEFT)
                 {
+                    // back to the listed room before. From room 0 the search goes on at 0x2E:
+                    // 0x2F is stored, then decremented before it is looked at
                     do
                     {
                         if (DbgMenu_wk.J_room[DbgMenu_wk.J_stage] == 0)
@@ -442,6 +452,8 @@ VOID Debug_menu(VOID)
 
             if (G.Padd1_trg & PAD_TRIANGLE)
             {
+                // next stage, passing over any whose entry 0 has Be_flg 2 (no entry of Room_pos
+                // does); the stage's remembered room then moves on to a listed one
                 for (;;)
                 {
                     DbgMenu_wk.J_stage++;
@@ -470,6 +482,7 @@ VOID Debug_menu(VOID)
 
             if (G.Padd1_trg & PAD_SQUARE)
             {
+                // leaves the room with no door record, so that Set_door takes the room chosen here
                 Game.Doordemo_flg = DOORDEMO_FADE_OUT;
                 G.pSce_aot_on = 0;
                 DbgMenu_wk.Menu_flg = 0;
@@ -477,7 +490,7 @@ VOID Debug_menu(VOID)
             }
             break;
 
-        case 2:
+        case 2:     // "MEMORY VIEWER": Square opens the page in a taller window
             if (G.Padd1_trg & PAD_SQUARE)
             {
                 Dmenu_state = 3;
@@ -491,21 +504,23 @@ VOID Debug_menu(VOID)
         }
 
         Back_tile_trans();
+        // Print8 positions are y << 16 | x; the three menu lines are 8 pixels apart from y = 100
         Print8(0x540068, 3, "- DEBUG MENU -", 0);
         Print8(0x640060, 3, "UTILITY MENU", 0);
         Print8(0x6C0060, 3, "JUMP %d", DbgMenu_wk.J_stage + 1);
         Print8(0x6C0090, 3, "%2X", DbgMenu_wk.J_room[DbgMenu_wk.J_stage]);
         Print8(0x6C00A8, 3, "%s", Room_pos[DbgMenu_wk.J_stage][DbgMenu_wk.J_room[DbgMenu_wk.J_stage]].Name);
         Print8(0x740060, 3, "MEMORY VIEWER", 0);
-        Print8(((DbgMenu_wk.Menu_no * 8 + 100) << 16) | 0x50, 3, ">", 0);
+        Print8(((DbgMenu_wk.Menu_no * 8 + 100) << 16) | 0x50, 3, ">", 0);    // cursor
         break;
 
-    case 2:
+    case 2:     // close the menu and let the game run again
         DbgMenu_wk.Menu_flg = 0;
-        G.Stop_flg &= ~STOP_DEBUG_MENU;
+        G.Stop_flg &= ~STOP_GAME_PROCESS;
         break;
 
     case 3:
+        // the page returns the next state: 1 goes back to the menu, and so does the X button
         Back_tile_trans();
         Dmenu_state = Dmenu_func(Dmenu_state);
 
@@ -532,16 +547,20 @@ VOID Back_tile_trans(VOID)
     DbgMenu_wk.Tile[G.Cbuf_id].b0 = 0;
     SetTile(&DbgMenu_wk.Tile[G.Cbuf_id]);
     SetSemiTrans(&DbgMenu_wk.Tile[G.Cbuf_id], 1);
+    // texture page 0x40 selects subtractive blending (picture minus tile): the tile has no blue,
+    // so it darkens only red and green
     SetDrawMode(&DbgMenu_wk.Mode[G.Cbuf_id], 1, 0, 0x40, 0);
+    // AddPrim inserts at the head of the slot: the draw mode, added last, takes effect first
     AddPrim(&G.Ot0[G.Cbuf_id][4], &DbgMenu_wk.Tile[G.Cbuf_id]);
     AddPrim(&G.Ot0[G.Cbuf_id][4], &DbgMenu_wk.Mode[G.Cbuf_id]);
 }
 
 ULONG Dmenu_mem_viewer(ULONG rtn)
 {
-    ULONG use = (ULONG)G.pFree_work - RDTFile;  // free work in use, from the room file's address
+    ULONG use = (ULONG)G.pFree_work - RDTFile;  // bytes from the overlay load address to the free-work pointer
     ULONG left = EM_WORK_LIMIT - (ULONG)G.pFree_work;  // free work left below the enemy work limit
 
+    // the total printed, 0x90000, is EM_WORK_LIMIT - RDTFile
     Print8(0x40005C, 0, "- MEMORY VIEWER -", 0);
     Print8(0x500028, 0, "Free Work Total     : %X", 0x90000);
     Print8(0x580028, 0, "Free Work Use       : %X", use);

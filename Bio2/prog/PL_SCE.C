@@ -18,7 +18,9 @@
 #include "SUB.H"
 #include "PL_SCE.H"
 
-// the player's script routines, by G.Player.Routine_1; some are SPL_SCE routines
+// the player's script routines, by G.Player.Routine_1. Entries 4, 5 and 7-9 are this file's
+// own; the others are SPL_SCE routines, which act on G.pEm (the player while Player_move runs).
+// Pl_sce00 to Pl_sce03 and Pl_sce06 are not in the table, and nothing calls them
 CODE_PTR Plc_rtn_tbl[25] =
 {
     (CODE_PTR)Spl_sce00,           // 0 //
@@ -50,6 +52,8 @@ CODE_PTR Plc_rtn_tbl[25] =
 
 VOID Pl_Scenario(VOID)
 {
+    // bit 0x10 halves the speed: bit 0x20, toggled below, lets every other call through. The
+    // feet are held on every call
     if (G.Player.Sce_flg & 0x10)
     {
         if (!(G.Player.Sce_flg & 0x20))
@@ -78,7 +82,7 @@ VOID Pl_sce00(VOID)
 
     switch (G.Player.Routine_2)
     {
-    case 0:
+    case 0:     // start, easing in unless Sce_flg bit 0x40 is set
         G.Player.Routine_2 = 1;
         G.Player.Hokan_flg = 7;
         G.Player.Move_cnt = 0;
@@ -87,7 +91,8 @@ VOID Pl_sce00(VOID)
             G.Player.Hokan_flg = 0;
         }
         // fall through
-    case 1:
+    case 1:     // play
+        // (UCHAR)Sce_flg >> 7 is bit 0x80: play backwards
         if (Joint_move(G.Player.pRoom_kan_t_ptr, G.Player.pRoom_seq_t_ptr, (UCHAR)G.Player.Sce_flg >> 7, 0x200))
         {
             G.Player.Routine_2 = 2;
@@ -116,7 +121,7 @@ VOID Pl_sce00(VOID)
             }
         }
         break;
-    case 2:
+    case 2:     // finished: nothing more is played
         break;
     }
 }
@@ -275,26 +280,27 @@ VOID Pl_sce04(VOID)
 
     switch (G.Player.Routine_2)
     {
-    case 0:
+    case 0:     // start
         G.Player.Spd_x = 0x4B;
         G.Player.Routine_2 = 1;
         G.Player.Move_no = 5;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
         // fall through
-    case 1:
+    case 1:     // turn on the spot, up to 0x60 a frame, until within 0x15E of the heading
         if (Goto00_xz_ck(G.Player.Dest_x, G.Player.Dest_z, 0x15E) == 0)
         {
             G.Player.Routine_2 = 2;
         }
         Goto00_xz(G.Player.Dest_x, G.Player.Dest_z, 0x60);
+        // frame word bit 14: a footstep; bit 12 picks the foot, giving its part number, 4 or 7
         if (*G.Player.pNow_seq & 0x4000)
         {
             Snd_se_walk(0, 7 - ((*G.Player.pNow_seq & 0x1000) >> 12) * 3);
         }
         Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
         break;
-    case 2:
+    case 2:     // walk there, steering up to 0x30 a frame
         if (*G.Player.pNow_seq & 0x4000)
         {
             Snd_se_walk(0, 7 - ((*G.Player.pNow_seq & 0x1000) >> 12) * 3);
@@ -326,14 +332,14 @@ VOID Pl_sce05(VOID)
 
     switch (G.Player.Routine_2)
     {
-    case 0:
+    case 0:     // start; the speed is not used before step 2
         G.Player.Spd_x = 200;
         G.Player.Routine_2 = 1;
         G.Player.Move_no = 5;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
         // fall through
-    case 1:
+    case 1:     // turn on the spot as Pl_sce04 does, then change to the running motion
         if (Goto00_xz_ck(G.Player.Dest_x, G.Player.Dest_z, 0x15E) == 0)
         {
             G.Player.Routine_2 = 2;
@@ -348,7 +354,7 @@ VOID Pl_sce05(VOID)
         }
         Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
         break;
-    case 2:
+    case 2:     // run there, steering up to 0x48 a frame, with the walking foot step sound
         if (*G.Player.pNow_seq & 0x4000)
         {
             Snd_se_walk(0, 7 - ((*G.Player.pNow_seq & 0x1000) >> 12) * 3);
@@ -411,6 +417,8 @@ VOID Pl_sce07(VOID)
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
     }
+    // a negative turn step turns the player away from the destination; a speed direction of
+    // 0x800 (half a turn) then moves backwards, toward it
     Goto00_xz(G.Player.Dest_x, G.Player.Dest_z, -0x30);
     Add_speedXZ(0x800);
     if (*G.Player.pNow_seq & 0x4000)
@@ -472,13 +480,14 @@ VOID Pl_sce09(VOID)
 {
     switch (G.Player.Routine_2)
     {
-    case 0:
+    case 0:     // start
         G.Player.Routine_2 = 1;
         G.Player.Move_no = 5;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
         // fall through
-    case 1:
+    case 1:     // turn on the spot; step 2, where the looping end stays, has no case
+        // once within a step of the heading, the Goto00_xz call below completes the turn
         if (Goto00_xz_ck(G.Player.Dest_x, G.Player.Dest_z, 0x60) == 0)
         {
             G.Player.Routine_1 = 6;

@@ -11,8 +11,8 @@
 #ifndef FILECODE_H
 #define FILECODE_H
 
-// CD file numbers: indexes of floc[] (FILE_LOC.H). The comment of a number is the path of the file on
-// the disc
+// CD file numbers: indexes of floc[] (FILE_LOC.H), as taken by Cd_read and Cd_file_sector. The
+// comment of a number is the path of the file on the disc
 #define STAGE1_BIN    0       // file:\PSX\BIN\STAGE1.BIN
 #define STAGE2_BIN    1       // file:\PSX\BIN\STAGE2.BIN
 #define STAGE3_BIN    2       // file:\PSX\BIN\STAGE3.BIN

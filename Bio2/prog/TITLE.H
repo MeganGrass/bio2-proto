@@ -16,21 +16,22 @@
 // state of the title menu
 struct tagTITLE_STATE
 {
-    UCHAR R_no_0;       // routine number of the title task
-    UCHAR R_no_1;       // routine number of Title_main
+    UCHAR Main_rtn;     // routine number of the title task (Title_routine_0)
+    UCHAR Sub_rtn0;     // routine number of Title_main (Title_main_tbl)
     UCHAR unk2;         // cleared by Title_init
     UCHAR unk3;         // cleared by Title_init
     UCHAR unk4;         // cleared by Title_init
-    UCHAR Pl_cursor;    // cursor of Title_main_pl_sel
-    UCHAR Cursor;       // cursor of Title_main_select
+    UCHAR Pl_cursor;    // cursor of Title_main_pl_sel: 0 LEON, 1 ELZA
+    UCHAR Cur;          // cursor of Title_main_select: 0 NEW GAME, 1 LOAD DATA, 2 CONFIG
     UCHAR unk7;         // cleared by Title_init
 };
 
 // prototypes
 
 /*
-    entry function of the title overlay, run as a task from Ld_task_tbl: clears
-    Title_state.R_no_0, then runs the routine it selects once a frame
+    entry function of the title overlay, run as a task from Ld_task_tbl: the
+    opening movie and the title menu. Clears Title_state.Main_rtn, then runs the
+    routine it selects once a frame
  */
 VOID Title_task(VOID);
 
@@ -47,7 +48,7 @@ static VOID Title_movie(VOID);
 static VOID Title_init(VOID);
 
 /*
-    runs the Title_state.R_no_1 routine of the menu
+    runs the Title_state.Sub_rtn0 routine of the menu
  */
 static VOID Title_main(VOID);
 
@@ -57,7 +58,8 @@ static VOID Title_main(VOID);
 static VOID Title_main_game(VOID);
 
 /*
-    waits for a decision button
+    waits for a decision button (Start, triangle, circle, X or square), then
+    goes on to the menu
  */
 static VOID Title_main_wait(VOID);
 
@@ -76,12 +78,13 @@ static VOID Title_main_pl_sel(VOID);
 
 /*
     runs the card screen to load a game: when it is left without loading,
-    returns to Title_init, else goes on to the next routine
+    returns to Title_init, else goes on to Title_main_game
  */
 static VOID Title_main_load(VOID);
 
 /*
-    starts the option screen as task 1 and returns to Title_init
+    starts the option screen as task 1 and sets Title_init as the next routine.
+    The option screen suspends the title's task, task 0, until it is left
  */
 static VOID Title_main_option(VOID);
 

@@ -19,7 +19,7 @@ struct tagLINE_SCR
 {
     UCHAR r_no_0;               // unused
     UCHAR r_no_1;               // unused
-    UCHAR Line_ctr0;            // rasta wave phase
+    UCHAR Line_ctr0;            // rasta wave phase, 256 = one period
     UCHAR Quake_ctr0;           // quake step, 0 to 15
     ULONG Keep_tag0;            // tag of the chain head as line_mode_set left it
     ULONG* pPrim_keep0;         // last primitive of the chain
@@ -39,7 +39,8 @@ extern LINE_SCR Line;           // screen line effect work
 /*
     runs the screen effect chosen by G.Status_flg: with STAT_QUAKE_SMALL a
     quake of amplitude 1, else with STAT_QUAKE_LARGE one of amplitude 2, else
-    with STAT_QUAKE_RASTA the wave
+    with STAT_QUAKE_RASTA the wave. The effects distort the picture already drawn
+    by queuing one VRAM move per screen line
  */
 VOID Scr_effect(VOID);
 
@@ -51,8 +52,8 @@ VOID Scr_effect(VOID);
 VOID Scr_quake(ULONG Amp);
 
 /*
-    wave effect: each line takes its source row from a row offset by a sine
-    plus Amp_y, and is shifted sideways by Amp_x
+    wave effect: each line takes its source row from a row offset by a moving
+    sine plus Amp_y, and is shifted left by Amp_x pixels
  */
 VOID Scr_rasta(ULONG Amp_x, ULONG Amp_y);
 

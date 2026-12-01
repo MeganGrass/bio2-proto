@@ -29,9 +29,11 @@
 // one screen fade
 struct tagFADE
 {
-    SHORT Kido;             // brightness * 128, negative = off
+    // brightness * 128, negative = off. A positive Add that takes it past 0x7FFF makes it
+    // negative, so a fade with a step turns itself off at either end
+    SHORT Kido;             // level, see above
     SHORT Add;              // added to Kido every frame
-    UCHAR Hrate;            // semi-transparency rate
+    UCHAR Hrate;            // GPU semi-transparency rate, 0-3: 1 adds the tile, 2 subtracts it
     UCHAR Mask_r;           // 0xFF when red takes the brightness, else 0
     UCHAR Mask_g;           // 0xFF when green takes the brightness, else 0
     UCHAR Mask_b;           // 0xFF when blue takes the brightness, else 0
@@ -44,14 +46,14 @@ struct tagFADE
 // main work
 struct tagMAIN_WORK
 {
-    UCHAR Bg_mode;          // background mode: 0 the cut's picture, 2 cleared to a colour
+    UCHAR Bg_mode;          // background mode, BG_MODE_* (FLAG.H)
     UCHAR unk001[3];        // unknown
     DRAWENV Draw[2];        // draw environment per display buffer
     DISPENV Disp[2];        // display environment per display buffer
     ULONG Pad_rmask;        // buttons that auto-repeat (Pad_rep_set)
     UCHAR Pad_wait_time;    // wait before the first repeat
     UCHAR Pad_repeat_time;  // repeat interval
-    UCHAR Vloop;            // VSync argument
+    UCHAR Vloop;            // VSync argument of each frame: 2 = two vertical blanks per frame
     UCHAR Bg_chg_flg;       // non-zero: draw the background again; 2 from the data already loaded
     FADE Fade[4];           // the four screen fades
     UCHAR Curtain_kido;     // grey level of the curtain strips
@@ -110,9 +112,9 @@ struct tagGLOBAL
     UCHAR Cclut;                    // CLUT row
     UCHAR Enemy_num;                // number of active enemies
     UCHAR unk23B7;                  // unknown
-    USHORT Room_enemy_flg;          // cleared by Sce_work_clr_set
+    USHORT Room_enemy_flg;          // the enemies' room flags (FLAG.H); cleared by Sce_work_clr_set
     // ROOM_PF_FIRE (FLAG.H): set where PLAYER runs a weapon's fire routine, cleared by
-    // Player_move; SPL_AUTO tests it. all cleared by Sce_work_clr_set
+    // Player_move; SPL_AUTO and EM21 test it. Sce_work_clr_set clears the word
     USHORT Room_player_flg;
     PLAYER_WORK Player;             // the player's work
     ENEMY_WORK Enemy[20];           // enemy works
@@ -134,14 +136,15 @@ struct tagGLOBAL
 };
 
 // globals
-// frames the last room change took to load; before that, the VSync count at its start
+// vertical blanks the last room change took to load; before that, the VSync count at its start
 extern LONG Door_time_ctr;
 extern LONG Door_time_disp;     // frames left to show Door_time_ctr
-extern LONG Pollhost_flg;       // non-zero: main runs trap(0x400) every frame
+extern LONG Pollhost_flg;       // non-zero: main runs trap(0x400) every frame; nothing sets it
 extern POLY_F4 Curtain[2][2];   // curtain quads, [top or bottom strip][display buffer]
 extern GLOBAL G;                // global work area
 extern MAIN_WORK Main;          // main work area
 extern GAME Game;               // game state
+extern UCHAR Main_unk_a0[0xAC]; // unknown; no code names it
 
 /*
     LIBAPI routine, declared here because no SDK header declares it
@@ -151,10 +154,20 @@ VOID ChangeClearPAD(LONG val);
 // prototypes
 
 /*
-    main loop: runs Movie when SYS_STR_MOVIE is set, soft reset while pad 1
-    holds L1, R1, Select and Start, the debug frame step, then the tasks and the
-    drawing of one frame. While SYS_FADE_OUT is set it draws only the first
-    fade's tile and Ot0.
+    sets up the task slots and the system, then runs the main loop for ever.
+    Each pass runs Movie when SYS_STR_MOVIE is set, empties this buffer's
+    ordering tables and reads the pad. While pad 1 holds L1, R1, Select and
+    Start, it soft resets: clears the screen buffers, ends the tasks, shuts down
+    the loaded sound, resets the global work and starts the title again.
+
+    Otherwise it runs the tasks and draws the frame. While SYS_FADE_OUT is set
+    the buffers are not swapped: the picture last drawn stays up and the first
+    fade's tile is drawn over it each pass, until, from the pass that finds that
+    fade off, 21 passes are done and the flag is cleared.
+
+    While SYS_DEBUG_STOP_MODE is set, Triangle on pad 2 turns a frame-step mode
+    on and off. In it a pass stops after reading the pad unless R2 is held on
+    pad 1; while it is held, the first pass and every eighth one after it go on
  */
 VOID main(VOID);
 
@@ -166,7 +179,7 @@ VOID Init_system(VOID);
 
 /*
     first task: clears VRAM, sets up the fade and curtain primitives, loads the
-    system textures and chains to entry 0
+    system textures and chains to overlay task 0, the title
  */
 VOID Init_main(VOID);
 
@@ -178,9 +191,9 @@ VOID Init_device(VOID);
 /*
     ends the frame: waits for drawing and VSync, calls Snd_se_call and sets this
     buffer's environments. Unless STAT_BG_HOLD is set, a cut number that differs
-    from Next_cut_no requests a background change. In background mode 0 a
+    from Next_cut_no requests a background change. In BG_MODE_PICTURE a
     pending change is drawn with Bg_draw and the buffers stay as they are.
-    Otherwise it loads the stored background picture in mode 0, draws the three
+    Otherwise it loads the stored background picture in that mode, draws the three
     ordering tables and swaps the buffers. While SYS_BG_DRAW_HOLD is set
     a change is neither drawn nor dropped. Prints Door_time_ctr, in seconds,
     while Door_time_disp is not 0.
@@ -218,9 +231,10 @@ VOID Fade_off(ULONG No);
 ULONG Fade_status(ULONG No);
 
 /*
-    sets up a fade. A0 holds the fade number (low byte) and semi-transparency
-    rate (high byte); the FADE_MASK_* bits of Mask select the colours; Pri is
-    the ordering table slot.
+    sets up a fade; its level is left alone (Fade_adjust and Fade_off set it).
+    A0 holds the fade number (low byte) and semi-transparency rate (high byte);
+    Add is the step of the level per frame; the FADE_MASK_* bits (SCENARIO.H) of
+    Mask select the colours; Pri is the ordering table slot.
     declared without a parameter list in TITLE, which passes Add as 0xFC00
  */
 #ifdef _TITLE_C_
@@ -230,8 +244,9 @@ VOID Fade_set(USHORT A0, SHORT Add, ULONG Mask, ULONG Pri);
 #endif      // _TITLE_C_
 
 /*
-    steps the fades that are on and queues their tiles, fade 3 in Ot2 and the
-    others in Ot0
+    for each fade that is on, colours this buffer's tile with the level's
+    brightness, queues it, fade 3 in Ot2 and the others in Ot0, and then adds
+    the step to the level
  */
 VOID System_trans(VOID);
 
@@ -243,17 +258,24 @@ VOID System_trans(VOID);
 VOID Curtain_trans(VOID);
 
 /*
-    draws the background of a cut into the display buffer and sets its camera.
-    Unless Bg_chg_flg is 2 it first switches to Next_cut_no, reads the cut's
-    picture (not when SYS_BS_READ_SKIP is set) and, if the last word of
-    the data is not 0, unpacks and maps the texture it holds.
+    draws the background of a cut into the current buffer, keeps a copy of the
+    picture in RAM (BG_IMG_BUF) for the following frames and sets the cut's
+    camera. Unless Bg_chg_flg is 2 it first switches to Next_cut_no, looks up
+    the cut's VCUT record, builds its priority sprites (not when SYS_PSP_TRANS
+    is set), reads the cut's picture (not when SYS_BS_READ_SKIP is set, which
+    it clears) and, if the last word of the data is not 0, unpacks and maps the
+    texture it holds. With 2 it decodes the data already at BG_BS_BUF again.
+    Clears Bg_chg_flg
  */
 VOID Bg_draw(VOID);
 
 /*
-    resets parts of the global work: the old room and cut numbers, Key_idx, the
-    words from System_flg on, the members from nSce_aot to the end and the
-    debug menu; then sets SYS_DEBUG_MENU_GATE and SYS_DEBUG_STOP_MODE
+    resets parts of the global work: clears the seven words from System_flg to
+    the room flags, and everything from nSce_aot to the end of G, which includes
+    the whole of SaveData. Then closes the debug menu, zeroes its jump stage and
+    the rooms of the six stages, and sets SYS_DEBUG_MENU_GATE and
+    SYS_DEBUG_STOP_MODE. It first stores -1 in SaveData's old room and cut
+    numbers and 0 in Key_idx; the clearing then leaves all three 0
  */
 VOID Init_global(VOID);
 

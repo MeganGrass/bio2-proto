@@ -207,7 +207,6 @@
     <ClCompile Include="Bio2\prog\TITLE.C" />
     <ClCompile Include="Bio2\prog\TRANS.C" />
     <ClCompile Include="Bio2\prog\VIEW.C" />
-    <ClCompile Include="tools\bssfill.c" />
     <ClCompile Include="tools\ccps.c" />
     <ClCompile Include="tools\cpe2exe.c" />
     <ClCompile Include="tools\doslink.c" />
@@ -219,6 +218,7 @@
     <ClCompile Include="tools\sdklibbuild.c" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="Bio2\def\ATK_TBL.H" />
     <ClInclude Include="Bio2\def\CD_EMD.H" />
     <ClInclude Include="Bio2\def\CONTROLLER.H" />
     <ClInclude Include="Bio2\def\EM_LIFE.H" />
@@ -230,6 +230,12 @@
     <ClInclude Include="Bio2\def\MEM_OVL.H" />
     <ClInclude Include="Bio2\def\SCENARIO.H" />
     <ClInclude Include="Bio2\def\SERIAL.H" />
+    <ClInclude Include="Bio2\def\STG1_BS.H" />
+    <ClInclude Include="Bio2\def\STG2_BS.H" />
+    <ClInclude Include="Bio2\def\STG3_BS.H" />
+    <ClInclude Include="Bio2\def\STG4_BS.H" />
+    <ClInclude Include="Bio2\def\STG5_BS.H" />
+    <ClInclude Include="Bio2\def\STG6_BS.H" />
     <ClInclude Include="Bio2\def\TYPES.H" />
     <ClInclude Include="Bio2\prog\ATTACK.H" />
     <ClInclude Include="Bio2\prog\CD.H" />
@@ -312,10 +318,10 @@
     <ClInclude Include="Bio2\prog\VIEW.H" />
     <ClInclude Include="tools\dosbox.h" />
     <ClInclude Include="tools\sdkroot.h" />
+    <ClInclude Include="tools\toolutil.h" />
   </ItemGroup>
   <ItemGroup>
     <Text Include=".claude\CLAUDE.md" />
-    <Text Include="Bio2\config\bssfill.txt" />
     <Text Include="Bio2\def\SBSS.S" />
     <Text Include="Bio2\prog\ASM.S" />
     <Text Include="tools\gte_map.txt" />

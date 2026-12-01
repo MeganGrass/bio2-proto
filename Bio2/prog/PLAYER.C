@@ -52,13 +52,19 @@ static inline VOID Pl_model_load(UCHAR* pPld, INT top, UCHAR Tpage, UCHAR Clut)
     G.Ctpage = Tpage;
 }
 
-// the player's hit size
+// the player's hit size: a cylinder of radius 450 and half height 1530, its centre 1530 above the
+// player's position (y points down)
 AT_SIZE Pl_at_size_data = { 0, -1530, 0, 450, 1530, 450 };
 
-// the player's hit size
+// pointer to the record above; Player_set gives it to the player's work
 AT_SIZE* Pl_at_size = &Pl_at_size_data;
 
-// walking, by player Id: {speed, turn rate}
+// The next five tables hold {speed, turn rate} by player Id: speed is a distance per frame, turn
+// rate an angle per frame (4096 = one turn). Plc_dest also takes a script movement's turn rate
+// from the table that fits its mode
+
+// walking, by player Id: {speed, turn rate}. Only with Id 0xF does pl_mv01 move at this speed;
+// with the others it replaces the speed by one taken from the feet before it moves
 UCHAR Subpl_walk[16][2] =
 {
     { 0x4B, 0x30 },    // 0 //
@@ -100,7 +106,7 @@ UCHAR Subpl_back[16][2] =
     { 0x23, 0x30 }     // 15 //
 };
 
-// turning, by player Id: {speed, turn rate}
+// turning, by player Id: {speed, turn rate}; nothing reads the speed
 UCHAR Subpl_dir[16][2] =
 {
     { 0x00, 0x60 },    // 0 //
@@ -121,7 +127,8 @@ UCHAR Subpl_dir[16][2] =
     { 0x00, 0x50 }     // 15 //
 };
 
-// stepping backward, by player Id: {speed, turn rate}; Plc_dest reads the turn rate
+// stepping backward, by player Id: {speed, turn rate}; nothing reads the speed, and only Plc_dest
+// reads the turn rate
 UCHAR Subpl_ato[16][2] =
 {
     { 0x3C, 0x30 },    // 0 //
@@ -142,7 +149,8 @@ UCHAR Subpl_ato[16][2] =
     { 0x1E, 0x28 }     // 15 //
 };
 
-// running, by player Id: {speed, turn rate}
+// running, by player Id: {speed, turn rate}. As with walking, pl_mv02 moves at this speed only
+// with Id 0xF (until the stop slows it down)
 UCHAR Subpl_run[16][2] =
 {
     { 0xC8, 0x48 },    // 0 //
@@ -169,7 +177,7 @@ UCHAR Pl_unused_data0[4] = { 0 };
 // player model path, unused
 CHAR Pld_name[40] = "d:/bio2/psx/data/pl00.bin";
 
-// player file number by Id
+// player file number (FILECODE.H) by Id
 USHORT Pld_no[16] =
 {
     PL00_PLD, // 0 //
@@ -190,7 +198,8 @@ USHORT Pld_no[16] =
     0         // 15 //
 };
 
-// player routines, by Routine_0
+// player routines, by Routine_0: 0 set up, 1 normal control, 2 damage, 3 death, 4 script, 5 damage
+// and 6 death run by the enemy's code, 7 dead
 VOID (*Pl_routine_0[8])(VOID) =
 {
     (VOID (*)(VOID))Pl_init,         // 0 //
@@ -202,6 +211,10 @@ VOID (*Pl_routine_0[8])(VOID) =
     (VOID (*)(VOID))Pl_Em_die,       // 6 //
     (VOID (*)(VOID))Pl_dead          // 7 //
 };
+
+// Routine_1 in normal control: 0 standing, 1 walking, 2 running, 3 turning on the spot, 4 walking
+// backward, 7 weapon, 8 pushing, 9 climbing up (or lining up for a drop), 10 dropping down,
+// 11 stairs up, 12 stairs down, 13 stepping onto or off an object; the rest are empty
 
 // pad routines, by Routine_1
 VOID (*Pl_mv_pad[16])(VOID) =
@@ -245,7 +258,9 @@ VOID (*Pl_mv[16])(VOID) =
     (VOID (*)(VOID))pl_mv_nop0f           // 15 //
 };
 
-// weapon routines, by Sc_id
+// weapon routines, by Type (the weapon number). pl_mv05_w0 attacks from the position of the
+// weapon hand, pl_mv05_w1 fires one shot at a time, pl_mv05_w2 keeps firing while the fire key is
+// held. The pad routines never start the weapon routine with Type 0
 VOID (*pl_mv05_w_tbl[20])(VOID) =
 {
     0,                             // 0 //
@@ -273,8 +288,9 @@ VOID (*pl_mv05_w_tbl[20])(VOID) =
 // unused
 ULONG Pl_unused_data1[4] = { 0 };
 
-// by Sc_id - 1: turn rate raising, turn rate holding, frame after which firing can be left,
-// foot held still with player Id bit 2 clear and set
+// by Type - 1: turn rate raising, turn rate holding, frame after which firing can be left,
+// foot held still with player Id bit 2 clear and set. Turn rates are per frame (4096 = one turn).
+// The pl_mv05_w2 routines use fixed values instead
 UCHAR Pl_weapon_data[20][5] =
 {
     { 0x18, 0x30, 0x00, 0x01, 0x01 },    // 0 //
@@ -307,7 +323,7 @@ VOID (*pl_mv05_w1_tbl[3])(VOID) =
     (VOID (*)(VOID))pl_mv05_w1_t2     // 2 //
 };
 
-// fire routines by Sc_id; [0] to [2] are weapon steps 3 to 5
+// fire routines by Type; [0] to [2] are weapon steps 3 to 5
 VOID (*Pl_fire_rtn[20])(VOID) =
 {
     (VOID (*)(VOID))pl_mv05_w1_t3,     // 0 //
@@ -355,7 +371,8 @@ VOID (*pl_mv05_w0_tbl[5])(VOID) =
 // unused
 ULONG Pl_unused_data2[12] = { 0 };
 
-// damage routines, by G.Player.Routine_1
+// damage routines, by G.Player.Routine_1: 0 and 1 react on the spot, 2 knocked back, 3 knocked
+// forward, 4 thrown back, 5 pushed forward
 VOID (*Pl_dm[6])(VOID) =
 {
     (VOID (*)(VOID))pl_dm00,      // 0 //
@@ -376,22 +393,27 @@ VOID Player_set(VOID)
     PARTS_W* pParts;               // the player's body parts
 
     G.Player.Poly_rgb = 0x808080;
-    *(ULONG*)&G.Player.Routine_0 = 0;
+    *(ULONG*)&G.Player.Routine_0 = 0;    // Routine_0 to 3: next runs Pl_init
     Cd_read(Pld_no[G.Player.Id], pPld, 1, "PLD");
     top = *(INT*)pPld;
     clut = G.Cclut;
     tpage = G.Ctpage;
-    Pl_model_load(pPld, top, 0x17, 1);
+    Pl_model_load(pPld, top, 0x17, 1);    // the player uses texture page 0x17 and CLUT row 1
     Mapping_tim(pPld + PLD_OFS(3));
     Mapping_tmd(2, G.Player.pTmd, 0x17, 1);
     G.Cclut = clut;
     G.Ctpage = tpage;
+    // skip the TMD's 3-word header. An object entry is 7 words, and each part has two: its
+    // triangles, then its quadrangles
     pTmd = G.Player.pTmd;
     G.Player.pTmd = pTmd + 3;
     G.Player.pTmd2 = pTmd + 10;
+    // the part work is built over the TIM data, which is in VRAM by now
     PartsWork_set((ENEMY_WORK*)&G.Player, pPld + PLD_OFS(3));
     PartsWork_link((ENEMY_WORK*)&G.Player, PL00_WORK);
     G.Random = 0x1C3;
+    // keep the model that part 11, the weapon hand, has in the player file; with Type 1
+    // Pl_weapon_ch gives it back to the part
     pParts = G.Player.pSin_parts_ptr;
     gpPl_tmd_ptr = pParts[11].Model.pTmd;
     gpPl_tmd2_ptr = pParts[11].Model.pTmd2;
@@ -399,10 +421,11 @@ VOID Player_set(VOID)
     gpPl_pac2_ptr = pParts[11].Model.pPacket2;
     G.Player.pAt_size = Pl_at_size;
     G.Player.pAt_pos = &Pl_atari_ofs_adj;
-    G.Player.Sc_id = ((G.Player.Id & 4) >> 2) + 3;
+    // starting weapon: 3, or 4 with Id bit 2 set; none for Id 0xF
+    G.Player.Type = ((G.Player.Id & 4) >> 2) + 3;
     if (G.Player.Id == 0xF)
     {
-        G.Player.Sc_id = 0;
+        G.Player.Type = 0;
     }
     Pl_move_vram_init();
     if (G.Player.Id == 0)
@@ -414,7 +437,7 @@ VOID Player_set(VOID)
         Snd_sys_core_set(1);
     }
     Pl_weapon_ch();
-    Snd_sys_arms_set(G.Player.Sc_id, G.pFree_work);
+    Snd_sys_arms_set(G.Player.Type, G.pFree_work);
     G.Player.Life = 100;
     G.Player.Status_flg = 0;
 }
@@ -441,7 +464,7 @@ VOID Pl_model_reset(VOID)
     pTmd = G.Player.pTmd;
     G.Player.pTmd = pTmd + 3;
     G.Player.pTmd2 = pTmd + 10;
-    // pPld moves on to the TIM data
+    // pPld moves on to the TIM data, where the part work is built
     pPld += PLD_OFS(3);
     PartsWork_set((ENEMY_WORK*)&G.Player, pPld);
     PartsWork_link((ENEMY_WORK*)&G.Player, PL00_WORK);
@@ -461,7 +484,7 @@ VOID Pl_init(VOID)
     PARTS_W* pSetB;                // the body parts whose part 15 is set up for player Ids 4-6
 
     G.Player.Move_no = 0;
-    *(ULONG*)&G.Player.Routine_0 = 1;
+    *(ULONG*)&G.Player.Routine_0 = 1;    // normal control, standing
     G.Player.Neck_no = 8;
     G.Player.Move_cnt = 0;
     G.Player.unk092 = 0;
@@ -473,6 +496,8 @@ VOID Pl_init(VOID)
     G.Player.unk1D0 = 0;
     G.Player.unk1D1 = 0;
     G.Room_player_flg &= 0xFFFC;
+    // clear the neck's added turn and set its turn per frame and largest turn each way
+    // (4096 = one turn)
     pParts = G.Player.pSin_parts_ptr;
     pParts[8].Free.Neck.N_rot_y = 0;
     pParts[8].Free.Neck.Add_dir_y = 0x60;
@@ -481,11 +506,14 @@ VOID Pl_init(VOID)
     pParts[8].Free.Neck.N_rot_z = 0;
     pParts[8].Free.Neck.L_rot_z = 0x138;
     Kage_work_set(0, 0, 500, 600, &G.Player.Kage, 0x808080);
+    // part 15 hangs on part 2 for Ids 0-2; for Ids 4-6 it hangs on part 14 and starts hidden
+    // (Be_flg 0). Part 16 is hidden for both groups. pl_mv05_w0_t4 hides part 15 when it puts
+    // the weapon into the hand
     if (G.Player.Id == 0 || G.Player.Id == 1 || G.Player.Id == 2)
     {
         pSetA = G.pEm->pSin_parts_ptr;
         pSetA[15].pSuper = &G.pEm->pSin_parts_ptr[2].Workm;
-        pSetA[15].pOya = &G.pEm->pSin_parts_ptr[2];
+        pSetA[15].pOya_parts = &G.pEm->pSin_parts_ptr[2];
         pSetA[15].M.t[0] = -9;
         pSetA[15].M.t[1] = 102;
         pSetA[15].M.t[2] = -148;
@@ -500,7 +528,7 @@ VOID Pl_init(VOID)
         pSetB = G.pEm->pSin_parts_ptr;
         pSetB[15].Be_flg = 0;
         pSetB[15].pSuper = &G.pEm->pSin_parts_ptr[14].Workm;
-        pSetB[15].pOya = &G.pEm->pSin_parts_ptr[14];
+        pSetB[15].pOya_parts = &G.pEm->pSin_parts_ptr[14];
         pSetB[15].M.t[0] = -2;
         pSetB[15].M.t[1] = 340;
         pSetB[15].M.t[2] = 117;
@@ -509,6 +537,9 @@ VOID Pl_init(VOID)
         pSetB[15].Cdir.vz = 0;
         RotMatrix(&pSetB[15].Cdir, &pSetB[15].M);
         G.pEm->pSin_parts_ptr[16].Be_flg = 0;
+        // parts 17-20 are the hair chain that Op_PartsSort05 swings: set their positions, zero
+        // their yaw and swing speeds, and set flag 0x40 so that their world matrices are not
+        // computed from the parent along with the other parts
         pBody = G.Player.pSin_parts_ptr;
         pBody[17].M.t[0] = -115;
         pBody[17].M.t[1] = -346;
@@ -539,10 +570,12 @@ VOID Pl_init(VOID)
         pBody[20].Cdir.vy = 0;
         pBody[20].Be_flg |= 0x40;
     }
+    // pose the model at once with motion 1 of the weapon file
     G.Player.Move_no = 1;
     G.Player.Move_cnt = 0;
     G.Player.Hokan_flg = 0;
     Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
+    // even with no enemy in range this leaves pEnemy_ptr at an enemy slot (Rot_neck reads it)
     Em_ck(100);
 }
 
@@ -559,6 +592,8 @@ VOID Player_move(VOID)
         Oba_ck_em();
         G.pOn_om = 0;
         G.Status_flg &= ~STAT_ON_OBJ;
+        // the player is on an object when the one Oma_get_in_om returns, whose floor rectangle
+        // widened by 18 holds him, is one floor below him
         pOb = Oma_get_in_om(OM_PL, 0x12);
         if (pOb != 0 && pOb->nFloor + 1 == G.Player.nFloor)
         {
@@ -586,6 +621,8 @@ VOID Player_move(VOID)
 
 VOID Pl_move(VOID)
 {
+    // the neck stays straight unless a target is picked here, which is not done in the weapon
+    // routine (Routine_1 7)
     G.Player.Neck_flg |= NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH;
     if (G.Player.Routine_1 != 7)
     {
@@ -594,6 +631,8 @@ VOID Pl_move(VOID)
             G.Player.Neck_flg &= ~(NECK_FLG_LOCK_BODY_YAW | NECK_FLG_FREEZE_PITCH);
         }
     }
+    // periodic damage: 2 Life each time the countdown is found at 0, so every 121 frames, or
+    // every 9 with bit 2
     if (G.Player.Status_flg & 7)
     {
         UCHAR cnt = G.Player.Poison_down;  // timer of the periodic damage
@@ -625,6 +664,9 @@ VOID pl_mv00_pad(VOID)
     SVECTOR vec = Pl_svec;          // not used after the copy of Pl_svec
     VECTOR pos;                     // unused
 
+    // the pad routines change what the player does by writing Routine_0 to 3 as one word: 0xN01
+    // is normal control with Routine_1 = N, from step 0 (1 alone is standing). Pl_move runs the
+    // move routine of the new Routine_1 in the same frame
     if (G.Key & KEY_UP)
     {
         *(ULONG*)&G.Player.Routine_0 = 0x101;
@@ -656,7 +698,7 @@ VOID pl_mv00_pad(VOID)
         }
         if (G.Key & KEY_AIM)
         {
-            if (G.Player.Sc_id != 0)
+            if (G.Player.Type != 0)
             {
                 *(ULONG*)&G.Player.Routine_0 = 0x701;
             }
@@ -666,9 +708,12 @@ VOID pl_mv00_pad(VOID)
 
 VOID pl_mv00(VOID)
 {
+    // The motions of the weapon file (pSub0) and of the player file (pKan_t_ptr) are numbered
+    // separately. Hokan_flg eases into a new motion; Joint_move's last argument is the weight
+    // taken off the new pose per frame of easing still left (4096 = 1.0)
     switch (G.Player.Routine_2)
     {
-    case 0:
+    case 0:    // motion 3 for 91 to 122 frames
         G.Player.Routine_2 = 1;
         G.Player.Move_no = 3;
         G.Player.Move_cnt = 0;
@@ -685,7 +730,7 @@ VOID pl_mv00(VOID)
             G.Player.Routine_2 = 2;
         }
         break;
-    case 2:
+    case 2:    // motion 1 once: Joint_move returns 1 at the end, which moves to the next step
         G.Player.Routine_2 = 3;
         G.Player.Move_no = 1;
         G.Player.Move_cnt = 0;
@@ -694,7 +739,7 @@ VOID pl_mv00(VOID)
     case 3:
         G.Player.Routine_2 += Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
         break;
-    case 4:
+    case 4:    // motion 2 for 61 to 316 frames; steps 4 to 8 then repeat
         G.Player.Routine_2 = 5;
         G.Player.Move_no = 2;
         G.Player.Hokan_flg = 7;
@@ -711,7 +756,7 @@ VOID pl_mv00(VOID)
             G.Player.Routine_2 = 6;
         }
         break;
-    case 6:
+    case 6:    // motion 4 once
         G.Player.Routine_2 = 7;
         G.Player.Move_no = 4;
         G.Player.Move_cnt = 0;
@@ -723,7 +768,7 @@ VOID pl_mv00(VOID)
     case 8:
         G.Player.Routine_2 = 4;
         break;
-    case 9:
+    case 9:    // low health: a motion of the player file, repeated
         G.Player.Routine_2 = 10;
         G.Player.Move_no = 0x16;
         G.Player.Hokan_flg = 0xF;
@@ -772,7 +817,7 @@ VOID pl_mv01_pad(VOID)
             return;
         }
     }
-    if ((G.Key & KEY_AIM) && G.Player.Sc_id != 0)
+    if ((G.Key & KEY_AIM) && G.Player.Type != 0)
     {
         *(ULONG*)&G.Player.Routine_0 = 0x701;
     }
@@ -807,6 +852,8 @@ VOID pl_mv01(VOID)
         G.Status_flg &= ~STAT_PL_BUSY;
         G.Player.Spd_x = spd;
     }
+    // sequence word of the frame: bit 14, a footstep, of the foot at part 4 with bit 12 set and
+    // at part 7 with it clear; bit 13, which foot gives the speed
     if (*G.Player.pNow_seq & 0x4000)
     {
         Snd_se_walk(0, 7 - ((*G.Player.pNow_seq & 0x1000) >> 12) * 3);
@@ -822,6 +869,8 @@ VOID pl_mv01(VOID)
         {
             Foot_set_pl(1, 0);
         }
+        // Spd_x now holds how far the new pose moves the foot (Foot_set_pl); the step is half
+        // of that plus 50
         G.Player.Spd_x = (G.Player.Spd_x >> 1) + 0x32;
     }
     Add_speedXZ(0);
@@ -848,13 +897,14 @@ VOID pl_mv02_pad(VOID)
             return;
         }
     }
+    // steps 0 and 1 run; steps 2 and 3 are the stop, which the keys can leave early
     if (G.Player.Routine_2 < 2)
     {
         if ((G.Key & (KEY_UP | KEY_RUN)) != (KEY_UP | KEY_RUN))
         {
             G.Player.Routine_2 = 2;
         }
-        else if ((G.Key & KEY_AIM) && G.Player.Sc_id != 0)
+        else if ((G.Key & KEY_AIM) && G.Player.Type != 0)
         {
             G.Player.Routine_2 = 2;
         }
@@ -897,6 +947,8 @@ VOID pl_mv02(VOID)
         Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
         if (G.Player.Id != 0xF)
         {
+            // the speed from the foot, as in pl_mv01, but bit 13 selects the other way round
+            // and the step is a quarter of the foot's movement plus 150
             if (*G.Player.pNow_seq & 0x2000)
             {
                 Foot_set_pl(1, 0);
@@ -908,7 +960,7 @@ VOID pl_mv02(VOID)
             G.Player.Spd_x = (G.Player.Spd_x >> 2) + 0x96;
         }
         break;
-    case 2:
+    case 2:    // the stop: motion 3, losing 40 of speed a frame
         G.Player.Routine_2 = 3;
         G.Player.Move_no = 3;
         G.Player.Hokan_flg = 7;
@@ -951,7 +1003,7 @@ VOID pl_mv04_pad(VOID)
             return;
         }
     }
-    if ((G.Key & KEY_AIM) && G.Player.Sc_id != 0)
+    if ((G.Key & KEY_AIM) && G.Player.Type != 0)
     {
         *(ULONG*)&G.Player.Routine_0 = 0x701;
     }
@@ -1010,7 +1062,7 @@ VOID pl_mv03_pad(VOID)
             return;
         }
     }
-    if ((G.Key & KEY_AIM) && G.Player.Sc_id != 0)
+    if ((G.Key & KEY_AIM) && G.Player.Type != 0)
     {
         *(ULONG*)&G.Player.Routine_0 = 0x701;
     }
@@ -1075,18 +1127,22 @@ VOID pl_mv05_pad(VOID)
 
 VOID pl_mv05(VOID)
 {
+    // bit 30 is the level aim's bit of Be_flg bits 29-31, which Weapon_at_ck fills anew from
+    // Status_flg
     G.Player.Be_flg |= 0x40000000;
-    pl_mv05_w_tbl[G.Player.Sc_id]();
+    pl_mv05_w_tbl[G.Player.Type]();
 }
 
 VOID pl_mv05_w1(VOID)
 {
     pl_mv05_w1_tbl[G.Player.Routine_2]();
-    Foot_set_pl(0, Pl_weapon_data[G.Player.Sc_id - 1][3 + ((G.Player.Id & 4) >> 2)]);
+    Foot_set_pl(0, Pl_weapon_data[G.Player.Type - 1][3 + ((G.Player.Id & 4) >> 2)]);
 }
 
 VOID pl_mv05_w1_t0(VOID)
 {
+    // in the weapon routines Routine_2 is the step and Routine_3 the state inside it. A halfword
+    // write at Routine_2 sets the step and clears Routine_3, unless its high byte gives a state
     switch (G.Player.Routine_3)
     {
     case 0:
@@ -1100,19 +1156,22 @@ VOID pl_mv05_w1_t0(VOID)
         G.Status_flg |= STAT_PL_BUSY | STAT_BG_HOLD;
         // fall through
     case 1:
+        // Em_ck returned 1, a living target (0 none, 2 one with negative Life): turn to it by
+        // up to 200 a frame
         if (G.Player.unk09F & 1)
         {
             Goto00((VECTOR*)&G.Player.pEnemy_ptr->Pos_x, 200);
         }
         if (G.Key & KEY_LEFT)
         {
-            G.Player.Cdir_y -= Pl_weapon_data[G.Player.Sc_id - 1][0];
+            G.Player.Cdir_y -= Pl_weapon_data[G.Player.Type - 1][0];
         }
         if (G.Key & KEY_RIGHT)
         {
-            G.Player.Cdir_y += Pl_weapon_data[G.Player.Sc_id - 1][0];
+            G.Player.Cdir_y += Pl_weapon_data[G.Player.Type - 1][0];
         }
         G.Player.Routine_3 += Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
+        // 0xBFFF takes the level aim out before the new aim bit is set
         if (G.Player.Move_cnt >= 7 && (G.Key & KEY_AIM_DOWN))
         {
             *(USHORT*)&G.Player.Routine_2 = 1;
@@ -1137,8 +1196,12 @@ VOID pl_mv05_w1_t1(VOID)
         G.Player.Hokan_flg = 7;
         G.Player.Routine_3 = 1;
         G.Player.Move_cnt = 0;
+        // weapon-file motions of pl_mv05_w1 and w0: 7 fires and 8 holds level, +2 aiming up,
+        // +4 aiming down. The first term is that +2 from PL_STAT_AIM_UP (bit 15), the last the
+        // +4 from PL_STAT_AIM_DOWN (bit 13)
         G.Player.Move_no = ((G.Player.Status_flg >> 15) << 1) + 8 + ((G.Player.Status_flg >> 11) & 4);
     }
+    // a change of aim restarts the step with the new motion; 0x1FFF clears all three aim bits
     if (!(G.Key & KEY_AIM))
     {
         *(USHORT*)&G.Player.Routine_2 = 3;
@@ -1173,23 +1236,25 @@ VOID pl_mv05_w1_t1(VOID)
             }
             if (G.Key_trg & KEY_AIM_FIRE)
             {
-                if (Tama_reload_ck() && G.Player.Sc_id < 9)
+                if (Tama_reload_ck() && G.Player.Type < 9)
                 {
                     *(USHORT*)&G.Player.Routine_2 = 4;
                 }
                 else
                 {
+                    // Snd_se_stad code: bank in bits 24-31 (1 arms), sound in bits 16-23; a
+                    // nonzero low byte places it at the position given
                     Snd_se_stad(0x1010001, &G.Player.Pos_x);
                 }
             }
         }
         if (G.Key & KEY_LEFT)
         {
-            G.Player.Cdir_y -= Pl_weapon_data[G.Player.Sc_id - 1][1];
+            G.Player.Cdir_y -= Pl_weapon_data[G.Player.Type - 1][1];
         }
         if (G.Key & KEY_RIGHT)
         {
-            G.Player.Cdir_y += Pl_weapon_data[G.Player.Sc_id - 1][1];
+            G.Player.Cdir_y += Pl_weapon_data[G.Player.Type - 1][1];
         }
         Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
     }
@@ -1205,23 +1270,24 @@ VOID pl_mv05_w1_t2(VOID)
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
         G.Player.Move_no = ((G.Player.Status_flg >> 15) << 1) + 7 + ((G.Player.Status_flg >> 11) & 4);
-        Pl_fire_rtn[G.Player.Sc_id]();
+        Pl_fire_rtn[G.Player.Type]();
         G.Player.unk1D0 = 0x5A;
         G.Room_player_flg |= ROOM_PF_FIRE;
     }
-    if (G.Player.Sc_id == 8 && (G.Player.Move_cnt == 3 || G.Player.Move_cnt == 5 || G.Player.Move_cnt == 7))
+    // three more attacks of weapon 8, with no further ammunition
+    if (G.Player.Type == 8 && (G.Player.Move_cnt == 3 || G.Player.Move_cnt == 5 || G.Player.Move_cnt == 7))
     {
-        Weapon_at_ck(G.Player.Sc_id, (SVECTOR*)G.pEm->pAt_pos);
+        Weapon_at_ck(G.Player.Type, (SVECTOR*)G.pEm->pAt_pos);
     }
     if (G.Key & KEY_LEFT)
     {
-        G.Player.Cdir_y -= Pl_weapon_data[G.Player.Sc_id - 1][1] >> 1;
+        G.Player.Cdir_y -= Pl_weapon_data[G.Player.Type - 1][1] >> 1;
     }
     if (G.Key & KEY_RIGHT)
     {
-        G.Player.Cdir_y += Pl_weapon_data[G.Player.Sc_id - 1][1] >> 1;
+        G.Player.Cdir_y += Pl_weapon_data[G.Player.Type - 1][1] >> 1;
     }
-    if (!(G.Key & KEY_AIM) && G.Player.Move_cnt > Pl_weapon_data[G.Player.Sc_id - 1][2])
+    if (!(G.Key & KEY_AIM) && G.Player.Move_cnt > Pl_weapon_data[G.Player.Type - 1][2])
     {
         *(USHORT*)&G.Player.Routine_2 = 3;
         return;
@@ -1230,7 +1296,7 @@ VOID pl_mv05_w1_t2(VOID)
     {
         *(USHORT*)&G.Player.Routine_2 = 1;
     }
-    if (G.Player.Sc_id == 9)
+    if (G.Player.Type == 9)
     {
         if (G.Player.Move_cnt == 0x13 && (G.Player.Status_flg & PL_STAT_AIM_UP))
         {
@@ -1261,6 +1327,8 @@ VOID pl_w03_t2_fire(VOID)
     VECTOR vec;                     // effect position
     MATRIX* pMat = &G.Player.pSin_parts_ptr[11].Workm;  // world matrix of the weapon-hand part
 
+    // Esp_call code: effect id in bits 24-31, type in bits 16-23, magnification in bits 0-15.
+    // vec is the effect's origin, given with the hand's matrix
     vec.vx = 140;
     vec.vy = 605;
     vec.vz = 0;
@@ -1273,7 +1341,7 @@ VOID pl_w03_t2_fire(VOID)
     vec.vy = 265;
     vec.vz = -50;
     Esp_call(0x4000800, G.Player.Cdir_y, pMat, &vec);
-    Weapon_at_ck(G.Player.Sc_id, (SVECTOR*)G.pEm->pAt_pos);
+    Weapon_at_ck(G.Player.Type, (SVECTOR*)G.pEm->pAt_pos);
     Equip_item_decrease();
 }
 
@@ -1294,7 +1362,7 @@ VOID pl_w05_t2_fire(VOID)
     vec.vy = 265;
     vec.vz = -50;
     Esp_call(0x4020800, G.Player.Cdir_y, pMat, &vec);
-    Weapon_at_ck(G.Player.Sc_id, (SVECTOR*)G.pEm->pAt_pos);
+    Weapon_at_ck(G.Player.Type, (SVECTOR*)G.pEm->pAt_pos);
     Equip_item_decrease();
     Equip_item_decrease();
     Equip_item_decrease();
@@ -1313,7 +1381,7 @@ VOID pl_w07_t2_fire(VOID)
     vec.vy = 500;
     vec.vz = -25;
     Esp_call(0x3001000, G.Player.Cdir_y, pMat, &vec);
-    Weapon_at_ck(G.Player.Sc_id, (SVECTOR*)G.pEm->pAt_pos);
+    Weapon_at_ck(G.Player.Type, (SVECTOR*)G.pEm->pAt_pos);
     Equip_item_decrease();
 }
 
@@ -1332,7 +1400,7 @@ VOID pl_w08_t2_fire(VOID)
     vec.vy = 520;
     vec.vz = 80;
     Esp_call(0x4030920, G.Player.Cdir_y, pMat, &vec);
-    Weapon_at_ck(G.Player.Sc_id, (SVECTOR*)G.pEm->pAt_pos);
+    Weapon_at_ck(G.Player.Type, (SVECTOR*)G.pEm->pAt_pos);
     Equip_item_decrease();
 }
 
@@ -1366,7 +1434,7 @@ VOID pl_w0d_t2_fire(VOID)
     vec.vy = 400;
     vec.vz = -160;
     Esp_call(0x4030920, G.Player.Cdir_y, pMat, &vec);
-    Weapon_at_ck(G.Player.Sc_id, (SVECTOR*)G.pEm->pAt_pos);
+    Weapon_at_ck(G.Player.Type, (SVECTOR*)G.pEm->pAt_pos);
     Equip_item_decrease();
 }
 
@@ -1388,6 +1456,7 @@ VOID pl_mv05_w1_t3(VOID)
     {
         G.Player.Cdir_y += 0x18;
     }
+    // motion 6, which raised the weapon, played backwards
     if (Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 1, 0x200))
     {
         G.Player.Routine_1 = 0;
@@ -1417,7 +1486,7 @@ VOID pl_mv05_w1_t4(VOID)
     {
         G.Player.Cdir_y += 0x18;
     }
-    if (G.Player.Sc_id == 7 && G.Player.Move_cnt == 10)
+    if (G.Player.Type == 7 && G.Player.Move_cnt == 10)
     {
         vec.vx = 145;
         vec.vy = 500;
@@ -1446,6 +1515,7 @@ VOID pl_mv05_w1_t5(VOID)
         G.Player.unk09F = ok;
         if (ok == 0)
         {
+            // step 1 with Routine_3 already 1: it keeps the motion just chosen
             *(USHORT*)&G.Player.Routine_2 = 0x101;
             G.Player.Hokan_flg = 0;
             return;
@@ -1458,6 +1528,8 @@ VOID pl_mv05_w1_t5(VOID)
     }
     else
     {
+        // Goto00_ck gives 0 when the heading is within 100 of the target's direction
+        // (4096 = one turn)
         if (Goto00_ck((VECTOR*)&G.Player.pEnemy_ptr->Pos_x, 100) == 0)
         {
             *(USHORT*)&G.Player.Routine_2 = 1;
@@ -1527,6 +1599,8 @@ VOID pl_mv05_w2_t1(VOID)
         G.Player.Hokan_flg = 7;
         G.Player.Routine_3 = 1;
         G.Player.Move_cnt = 0;
+        // weapon-file motions of pl_mv05_w2 come in threes, to fire, to end the firing and to
+        // hold the aim: 7-9 level, 10-12 up, 13-15 down
         no = (G.Player.Status_flg >> 15) * 3 + 9;
         if (G.Player.Status_flg & PL_STAT_AIM_DOWN)
         {
@@ -1565,10 +1639,10 @@ VOID pl_mv05_w2_t1(VOID)
             {
                 *(USHORT*)&G.Player.Routine_2 = 2;
                 G.Player.Move_cnt = 0;
-                G.Player.unk09E = 0;
+                G.Player.unk09E = 0;    // the fire routine's call count
                 return;
             }
-            if ((G.Key_trg & KEY_AIM_FIRE) && G.Player.Sc_id == 0x12)
+            if ((G.Key_trg & KEY_AIM_FIRE) && G.Player.Type == 0x12)
             {
                 if (Tama_reload_ck())
                 {
@@ -1596,7 +1670,7 @@ VOID pl_mv05_w2_t2(VOID)
 {
     switch (G.Player.Routine_3)
     {
-    case 0:
+    case 0:    // choose the firing motion of the aim
         {
             INT low;                    // 1 while PL_STAT_AIM_DOWN is set
             INT no;                     // base motion number
@@ -1615,10 +1689,10 @@ VOID pl_mv05_w2_t2(VOID)
             G.Player.Move_no = no + low * 6;
         }
         // fall through
-    case 1:
+    case 1:    // firing, until a key is let go, the aim changes or the fire routine ends it
         G.Player.unk1D0 = 0x5A;
         G.Room_player_flg |= ROOM_PF_FIRE;
-        Pl_fire_rtn[G.Player.Sc_id]();
+        Pl_fire_rtn[G.Player.Type]();
         if (G.Key & KEY_LEFT)
         {
             G.Player.Cdir_y -= 0x18;
@@ -1653,7 +1727,7 @@ VOID pl_mv05_w2_t2(VOID)
             G.Player.Routine_3 = 2;
         }
         break;
-    case 2:
+    case 2:    // choose the ending motion of the aim
         {
             INT low;                    // 1 while PL_STAT_AIM_DOWN is set
             INT no;                     // base motion number
@@ -1689,6 +1763,8 @@ VOID pl_w0c_t2_fire(VOID)
     INT side;                       // 1 when player Id bit 2 is set
     INT side2;                      // the same, for the third effect
 
+    // Esp_call codes as in pl_w03_t2_fire. One effect every third frame of the motion and a
+    // second every sixth; the effect positions differ with Id bit 2
     if (G.Player.Move_cnt % 3 == 0)
     {
         pMat = &G.Player.pSin_parts_ptr[11].Workm;
@@ -1710,6 +1786,7 @@ VOID pl_w0c_t2_fire(VOID)
             Esp_call(0x3000B00, G.Player.Cdir_y, pMat, &vec);
         }
     }
+    // a third every seventh call, counted in unk09E (read as a signed byte)
     if ((SCHAR)((SCHAR)G.Player.unk09E % 7) == 0)
     {
         vec.vy = 100;
@@ -1726,15 +1803,16 @@ VOID pl_w0c_t2_fire(VOID)
         Esp_call(0x4000800, G.Player.Cdir_y, &G.Player.pSin_parts_ptr[11].Workm, &vec);
     }
     G.Player.unk09E++;
+    // 4 frames out of every 8: one round and one attack each
     if (!(G.Player.Move_cnt & 4))
     {
         if (Equip_item_decrease())
         {
-            Weapon_at_ck(G.Player.Sc_id, (SVECTOR*)G.pEm->pAt_pos);
+            Weapon_at_ck(G.Player.Type, (SVECTOR*)G.pEm->pAt_pos);
         }
         else
         {
-            G.Player.Routine_3 = 2;
+            G.Player.Routine_3 = 2;    // empty: on to the ending motion of pl_mv05_w2_t2
             Snd_se_stad(0x1010001, &G.Player.Pos_x);
         }
     }
@@ -1789,7 +1867,7 @@ VOID pl_w13_t2_fire(VOID)
     {
         if (Equip_item_decrease())
         {
-            Weapon_at_ck(G.Player.Sc_id, (SVECTOR*)G.pEm->pAt_pos);
+            Weapon_at_ck(G.Player.Type, (SVECTOR*)G.pEm->pAt_pos);
         }
         else
         {
@@ -1853,6 +1931,8 @@ VOID pl_mv05_w2_t4(VOID)
 
 VOID pl_mv05_w0(VOID)
 {
+    // Be_flg 0x4000: step 4 has put the weapon into the hand; St_exit clears it when the
+    // equipped item changes
     if (*(USHORT*)&G.Player.Routine_2 == 0)
     {
         if (!(G.Player.Be_flg & 0x4000))
@@ -1884,11 +1964,11 @@ VOID pl_mv05_w0_t0(VOID)
         }
         if (G.Key & KEY_LEFT)
         {
-            G.Player.Cdir_y -= Pl_weapon_data[G.Player.Sc_id - 1][0];
+            G.Player.Cdir_y -= Pl_weapon_data[G.Player.Type - 1][0];
         }
         if (G.Key & KEY_RIGHT)
         {
-            G.Player.Cdir_y += Pl_weapon_data[G.Player.Sc_id - 1][0];
+            G.Player.Cdir_y += Pl_weapon_data[G.Player.Type - 1][0];
         }
         G.Player.Routine_3 += Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
         break;
@@ -1935,11 +2015,11 @@ VOID pl_mv05_w0_t1(VOID)
     {
         if (G.Key & KEY_LEFT)
         {
-            G.Player.Cdir_y -= Pl_weapon_data[G.Player.Sc_id - 1][1];
+            G.Player.Cdir_y -= Pl_weapon_data[G.Player.Type - 1][1];
         }
         if (G.Key & KEY_RIGHT)
         {
-            G.Player.Cdir_y += Pl_weapon_data[G.Player.Sc_id - 1][1];
+            G.Player.Cdir_y += Pl_weapon_data[G.Player.Type - 1][1];
         }
         Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
         Foot_set_pl(0, 0);
@@ -1958,12 +2038,13 @@ VOID pl_mv05_w0_t2(VOID)
         G.Player.Move_no = ((G.Player.Status_flg >> 15) << 1) + 7 + ((G.Player.Status_flg >> 11) & 4);
         Snd_se_stad(0x1050001, &G.Player.Pos_x);
     }
+    // frames 6 to 11 (the unsigned compare also rejects frames below 6)
     if ((ULONG)(G.Player.Move_cnt - 6) < 6)
     {
         pos.vx = G.Player.pSin_parts_ptr[11].Workm.t[0];
         pos.vy = G.Player.pSin_parts_ptr[11].Workm.t[1];
         pos.vz = G.Player.pSin_parts_ptr[11].Workm.t[2];
-        Weapon_at_ck(G.Player.Sc_id, &pos);
+        Weapon_at_ck(G.Player.Type, &pos);
     }
     if (Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200))
     {
@@ -2020,6 +2101,7 @@ VOID pl_mv05_w0_t4(VOID)
         G.Player.unk09F = Em_ck(2000);
         G.Status_flg |= STAT_PL_BUSY | STAT_BG_HOLD;
         Snd_se_stad(0x1080001, &G.Player.Pos_x);
+        // fall through
     case 1:
         if (G.Player.unk09F & 1)
         {
@@ -2027,13 +2109,15 @@ VOID pl_mv05_w0_t4(VOID)
         }
         if (G.Key & KEY_LEFT)
         {
-            G.Player.Cdir_y -= Pl_weapon_data[G.Player.Sc_id - 1][0];
+            G.Player.Cdir_y -= Pl_weapon_data[G.Player.Type - 1][0];
         }
         if (G.Key & KEY_RIGHT)
         {
-            G.Player.Cdir_y += Pl_weapon_data[G.Player.Sc_id - 1][0];
+            G.Player.Cdir_y += Pl_weapon_data[G.Player.Type - 1][0];
         }
         G.Player.Routine_3 += Joint_move(G.Player.pSub0_kan_t_ptr, G.Player.pSub0_seq_t_ptr, 0, 0x200);
+        // on the frames with sequence bit 16 the hand takes the model with the weapon, which
+        // Pl_weapon_ch puts aside when Type is 1, and part 15 is hidden
         if (*G.Player.pNow_seq & 0x10000)
         {
             parts = G.Player.pSin_parts_ptr;
@@ -2054,6 +2138,8 @@ VOID pl_mv05_w0_t4(VOID)
 
 VOID pl_mv0a_pad(VOID)
 {
+    // bit 0x10 is KEY_AIM_UP, which the three fixed key configurations put on the up button, as
+    // KEY_UP
     if (!(G.Key & 0x10) || !(G.Status_flg & STAT_PUSH_OBJ))
     {
         if (G.Player.Routine_2 == 5)
@@ -2079,13 +2165,17 @@ VOID pl_mv0a(VOID)
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
         G.Player.Spd_x = 0;
-    case 1:
+        // fall through
+    case 1:    // line up with the nearest quarter turn, playing motion 0
         flg = *G.Player.pNow_seq;
         if (flg & 0x4000)
         {
             Snd_se_walk(0, 7 - ((flg & 0x1000) >> 12) * 3);
         }
         Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
+        // r = heading mod 0x400 (a quarter turn); (UCHAR)(heading >> 2) is r / 4. Below half a
+        // quarter (bit 9 clear) r / 4 is taken off, otherwise added, so each frame moves toward
+        // the nearer multiple. Adding can overshoot it, after which the step takes off
         {
             USHORT d = G.Player.Cdir_y;  // heading before this step toward a multiple of 0x400
 
@@ -2098,6 +2188,7 @@ VOID pl_mv0a(VOID)
                 G.Player.Cdir_y = d - (UCHAR)(d >> 2);
             }
         }
+        // done when r is below 0x20
         if (!(G.Player.Cdir_y & 0x3E0))
         {
             G.Player.Routine_2 = 2;
@@ -2108,7 +2199,8 @@ VOID pl_mv0a(VOID)
         G.Player.Move_no = 0x11;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
-    case 3:
+        // fall through
+    case 3:    // start of the push, still lining up
         G.Player.Routine_2 += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         dir = G.Player.Cdir_y;
         if (dir & 0x3E0)
@@ -2128,18 +2220,21 @@ VOID pl_mv0a(VOID)
         G.Player.Move_no = 0x12;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
-    case 5:
+        // fall through
+    case 5:    // pushing, until pl_mv0a_pad moves on to step 6
         if (G.Player.Move_cnt == 1)
         {
-            Snd_se_stad(0x2070000, &G.Player.Pos_x);
+            Snd_se_stad(0x2070000, &G.Player.Pos_x);    // room bank sound 7, not positioned
         }
         Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
+        // on frames with sequence bit 13, move the player so that foot 0 stays where it was:
+        // the legs' motion then moves the body
         if (*G.pEm->pNow_seq & 0x2000)
         {
             Foot_set_pl(0, 0);
         }
         break;
-    case 6:
+    case 6:    // motion 0x11, the start of the push, backwards
         G.Player.Routine_2 += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 1, 0x200);
         break;
     case 7:
@@ -2169,7 +2264,7 @@ VOID Pl_damage(VOID)
     if (G.Player.Routine_2 == 0)
     {
         G.Player.Kage.unk00 = 0;
-        G.Player.Ground = G.Player.nFloor * -1800;
+        G.Player.Ground = G.Player.nFloor * -1800;    // a floor is 1800 high; y points down
     }
     Pl_dm[G.Player.Routine_1]();
 }
@@ -2185,8 +2280,9 @@ VOID pl_dm00(VOID)
         G.Player.Hokan_flg = 0;
         G.Player.Spd_x = 0;
         G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
-        Snd_se_stad(0x4000001, &G.Player.Pos_x);
+        Snd_se_stad(0x4000001, &G.Player.Pos_x);    // core bank sound 0
         G.Status_flg |= STAT_PL_BUSY | STAT_BG_HOLD;
+        // fall through
     case 1:
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         break;
@@ -2212,6 +2308,7 @@ VOID pl_dm00_1(VOID)
         G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
         Snd_se_stad(0x4000001, &G.Player.Pos_x);
         G.Status_flg |= STAT_PL_BUSY | STAT_BG_HOLD;
+        // fall through
     case 1:
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         break;
@@ -2234,10 +2331,11 @@ VOID pl_dm01(VOID)
         G.Player.Spd_x = 200;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 0;
-        G.Player.unk09E = 50;
+        G.Player.unk09E = 50;    // speed lost per frame
         G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
         Snd_se_stad(0x4010001, &G.Player.Pos_x);
         G.Status_flg |= STAT_PL_BUSY | STAT_BG_HOLD;
+        // fall through
     case 1:
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         break;
@@ -2266,10 +2364,11 @@ VOID pl_dm01_1(VOID)
         G.Player.Spd_x = 200;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 0;
-        G.Player.unk09E = 50;
+        G.Player.unk09E = 50;    // speed lost per frame
         G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
         Snd_se_stad(0x4020001, &G.Player.Pos_x);
         G.Status_flg |= STAT_PL_BUSY | STAT_BG_HOLD;
+        // fall through
     case 1:
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         break;
@@ -2298,11 +2397,12 @@ VOID pl_dm02(VOID)
         G.Player.Hokan_flg = 7;
         G.Player.Move_cnt = 0;
         G.Player.Spd_x = 1000;
-        G.Player.unk09E = 0;
+        G.Player.unk09E = 0;    // Floor_high_ck's flag
         G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
         Snd_se_stad(0x4010001, &G.Player.Pos_x);
         G.Status_flg |= STAT_PL_BUSY;
-    case 1:
+        // fall through
+    case 1:    // moving backwards; the speed lost per frame grows with the frame number
         G.Player.Spd_x -= G.Player.Move_cnt * 15;
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         Add_speedXZ(0x800);
@@ -2318,7 +2418,8 @@ VOID pl_dm02(VOID)
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
         Snd_se_stad(0x4010001, &G.Player.Pos_x);
-    case 3:
+        // fall through
+    case 3:    // steps 2-4: the way on when the flag stays clear
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         Add_speedXZ(0x800);
         G.Player.Spd_x -= 15;
@@ -2331,13 +2432,14 @@ VOID pl_dm02(VOID)
         *(ULONG*)&G.Player.Routine_0 = 1;
         G.Player.Damage_flg = 0;
         break;
-    case 5:
+    case 5:    // steps 5-11: the way on once the floor check has set its flag
         PL_ROUTINE(2) = 6;
         G.Player.Move_no = 0xF;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
         Snd_se_stad(0x4010001, &G.Player.Pos_x);
         G.Status_flg |= STAT_BG_HOLD;
+        // fall through
     case 6:
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         break;
@@ -2346,6 +2448,7 @@ VOID pl_dm02(VOID)
         G.Player.Move_no = 0x10;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
+        // fall through
     case 8:
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         break;
@@ -2354,6 +2457,7 @@ VOID pl_dm02(VOID)
         G.Player.Move_no = 0xB;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
+        // fall through
     case 10:
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 1, 0x200);
         break;
@@ -2378,16 +2482,18 @@ VOID pl_dm03(VOID)
         G.Player.Hokan_flg = 7;
         G.Player.Move_cnt = 0;
         G.Player.Spd_x = 500;
-        G.Player.unk09E = 0;
-        G.Player.unk09F = 0;
+        G.Player.unk09E = 0;    // Floor_high_ck's flag
+        G.Player.unk09F = 0;    // frames pushed
         G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
         Snd_se_stad(0x4010001, &G.Player.Pos_x);
         G.Status_flg |= STAT_PL_BUSY;
+        // fall through
     case 1:
         pCnt = &G.Player.Move_cnt;
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         if (*pCnt < 0xF)
         {
+            // the speed lost grows by 5 each frame: 0, 5, 10, ...
             G.Player.Spd_x -= *(SCHAR*)&G.Player.unk09F * 5;
             G.Player.unk09F++;
             Floor_high_ck(&G.Player.Pos_x, G.Player.pAt_size->W, &G.Player.unk09E);
@@ -2404,6 +2510,7 @@ VOID pl_dm03(VOID)
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
         G.Status_flg |= STAT_BG_HOLD;
+        // fall through
     case 3:
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         break;
@@ -2412,6 +2519,7 @@ VOID pl_dm03(VOID)
         G.Player.Move_no = 0xB;
         G.Player.Move_cnt = 0;
         G.Player.Hokan_flg = 7;
+        // fall through
     case 5:
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 1, 0x200);
         break;
@@ -2445,14 +2553,16 @@ VOID pl_die00(VOID)
         G.Player.Hokan_flg = 7;
         G.Player.Spd_x = 0;
         G.Player.Damage_flg |= DAMAGE_FLG_BUSY;
-        Snd_se_stad(0x4030001, &G.Player.Pos_x);
+        Snd_se_stad(0x4030001, &G.Player.Pos_x);    // core bank sound 3
         G.Status_flg |= STAT_PL_BUSY | STAT_BG_HOLD;
+        // fall through
     case 1:
         PL_ROUTINE(2) += Joint_move(G.Player.pKan_t_ptr, G.Player.pSeq_t_ptr, 0, 0x200);
         break;
     case 2:
+        // footstep sound 2; the 0 is the part Snd_se_walk takes as the foot for splash effects
         Snd_se_walk(2, 0);
-        *(USHORT*)&G.Player.Routine_0 = 7;
+        *(USHORT*)&G.Player.Routine_0 = 7;    // Routine_0 7 and Routine_1 0
         break;
     }
     Foot_set_pl(0, 1);
@@ -2465,7 +2575,7 @@ VOID Pl_Em_damage(VOID)
         G.Player.Kage.unk00 = 0;
         G.Player.Ground = G.Player.nFloor * -1800;
     }
-    G.pPldamage_Em[G.Player.pEnemy_ptr->Id - 0x10]();
+    G.pPldamage_Em[G.Player.pEnemy_ptr->Id - 0x10]();    // enemy ids start at 0x10
 }
 
 VOID Pl_Em_die(VOID)
@@ -2492,7 +2602,8 @@ VOID Pl_dead(VOID)
         G.Player.unk09E = 120;
         KAGE_RGB(G.Player.Kage.Prim[0]) = (KAGE_RGB(G.Player.Kage.Prim[0]) & 0xFF000000) | KAGE_BLOOD_RGB;
         KAGE_RGB(G.Player.Kage.Prim[1]) = (KAGE_RGB(G.Player.Kage.Prim[1]) & 0xFF000000) | KAGE_BLOOD_RGB;
-    case 1:
+        // fall through
+    case 1:    // the pool spreads
         pK->Half_x += 12;
         pK->Half_z += 12;
         n = ((UCHAR*)&G.Player.unk09E)[0];
@@ -2514,6 +2625,10 @@ VOID Foot_set_pl(ULONG Mode, ULONG Foot_no)
     SHORT x;                        // x distance the foot moved
     SHORT z;                        // z distance the foot moved
 
+    // Mat becomes the foot's world matrix for the work as it stands and the current local
+    // matrices, composed down the chain: parts 0 and 1, then 2-4 for foot 0 or 5-7 for foot 1.
+    // The foot part's own Workm is still the one last computed for it, so the difference of the
+    // two translations is how far the new pose moves the foot
     pP = G.pEm->pSin_parts_ptr;
     RotMatrix((SVECTOR*)&G.pEm->Cdir_x, (MATRIX*)G.pEm->M);
     CompM((MATRIX*)G.pEm->M, &pP->M, &Mat);
